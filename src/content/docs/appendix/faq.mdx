@@ -1,0 +1,208 @@
+---
+title: Frequently asked questions
+description: Answers to common SvelteKit questions about packages, client-side code, databases, backend APIs, and middleware.
+---
+
+This page collects answers to questions that come up often when you build a SvelteKit app. If you don't find what you need here, check the related FAQs linked at the bottom of the page.
+
+## Packages and dependencies
+
+### Read data from package.json
+
+Load `package.json` as JSON to expose your app's version number or other metadata at runtime:
+
+```js
+// svelte.config.js
+import pkg from './package.json' with { type: 'json' };
+```
+
+### Fix errors when including a package
+
+Most packaging errors come from a library shipping an incompatible `package.json`. Enter the package name into [publint](https://publint.dev/) to check whether it's packaged correctly.
+
+Keep these points in mind while you investigate:
+
+- `exports` takes precedence over `main` and `module`. Adding an `exports` field can break backwards compatibility because it prevents deep imports.
+- ESM files should end in `.mjs`, unless the package sets `"type": "module"`, in which case CommonJS files should end in `.cjs` instead.
+- `main` should be defined whenever `exports` isn't. It must point to a CommonJS or ESM file that follows the previous rule. If `module` is set, it should point to an ESM file.
+- Svelte components should ship as uncompiled `.svelte` files, with any accompanying JavaScript written as ESM only. Preprocess custom script and style languages — TypeScript, SCSS — down to plain JS and CSS before publishing. [`svelte-package`](https://svelte.dev/docs/kit/packaging) does this for you.
+
+Vite works best with libraries that ship an ESM build, especially when the library is a dependency of a Svelte component library. If you maintain a library, consider publishing an ESM version. CommonJS dependencies still work in most cases, since `vite-plugin-svelte` [pre-bundles them with esbuild](https://github.com/sveltejs/vite-plugin-svelte/blob/main/docs/faq.md#what-is-going-on-with-vite-and-pre-bundling-dependencies) by default.
+
+If the problem persists, search [the Vite issue tracker](https://github.com/vitejs/vite/issues) and the library's own issue tracker. You can sometimes work around a bad package by adjusting Vite's [`optimizeDeps`](https://vitejs.dev/config/#dep-optimization-options) or [`ssr`](https://vitejs.dev/config/#ssr-options) options, but treat that as a short-term fix — file an issue against the library instead of relying on it long-term.
+
+### Use Yarn as your package manager
+
+#### Yarn 2 (Berry with PnP)
+
+Yarn 2's Plug'n'Play ("pnp") mode deviates from Node's module resolution algorithm and [doesn't yet support native JavaScript modules](https://github.com/yarnpkg/berry/issues/638), which SvelteKit relies on. Set `nodeLinker: 'node-modules'` in [`.yarnrc.yml`](https://yarnpkg.com/configuration/yarnrc#nodeLinker) to disable pnp, or use npm or [pnpm](https://pnpm.io/) instead — both give you similar speed without the compatibility issues.
+
+#### Yarn 3
+
+ESM support in Yarn 3 is still [experimental](https://github.com/yarnpkg/berry/pull/2161), but the following setup works. Create a new app:
+
+```bash
+yarn create svelte myapp
+cd myapp
+```
+
+Enable Yarn Berry:
+
+```bash
+yarn set version berry
+yarn install
+```
+
+Yarn Berry can share a single global package cache across projects instead of duplicating packages on disk, but enabling `enableGlobalCache` breaks the build. Add this to `.yarnrc.yml` instead:
+
+```yaml
+// .yarnrc.yml
+nodeLinker: node-modules
+```
+
+This downloads packages into a local `node_modules` directory, which avoids the build failure and is currently the most reliable way to run Yarn 3.
+
+## Client-side behavior
+
+### Trigger a view transition on navigation
+
+SvelteKit has no dedicated integration with the [View Transitions API](https://developer.chrome.com/docs/web-platform/view-transitions/), but you can call `document.startViewTransition` from [`onNavigate`](https://svelte.dev/docs/kit/$app-navigation#onNavigate) to trigger one on every client-side navigation:
+
+```js
+// src/routes/+layout.svelte (script block)
+import { onNavigate } from '$app/navigation';
+
+onNavigate((navigation) => {
+	if (!document.startViewTransition) return;
+
+	return new Promise((resolve) => {
+		document.startViewTransition(async () => {
+			resolve();
+			await navigation.complete;
+		});
+	});
+});
+```
+
+See ["Unlocking view transitions"](https://svelte.dev/blog/view-transitions) on the Svelte blog for a full walkthrough.
+
+### Use a client-side library that needs document or window
+
+Guard the code with a `browser` check so it only runs after hydration:
+
+```js
+import { browser } from '$app/environment';
+
+if (browser) {
+	// client-only code here
+}
+```
+
+Alternatively, run it inside `onMount`, which fires after the component first renders to the DOM:
+
+```js
+import { onMount } from 'svelte';
+
+onMount(async () => {
+	const { method } = await import('some-browser-only-library');
+	method('hello world');
+});
+```
+
+If the library has no side effects at import time, you can import it statically instead — SvelteKit tree-shakes it out of the server build, since `onMount` becomes a no-op on the server:
+
+```js
+import { onMount } from 'svelte';
+import { method } from 'some-browser-only-library';
+
+onMount(() => {
+	method('hello world');
+});
+```
+
+You can also branch the import itself with an `{#await}` block:
+
+```svelte
+<!-- src/routes/+page.svelte -->
+<script>
+	import { browser } from '$app/environment';
+
+	const promise = browser
+		? import('./BrowserComponent.svelte')
+		: import('./ServerComponent.svelte');
+</script>
+
+{#await promise}
+	<p>Loading...</p>
+{:then module}
+	<module.default />
+{:catch error}
+	<p>Something went wrong: {error.message}</p>
+{/await}
+```
+
+## Data and backend APIs
+
+### Set up a database
+
+Query your database from an [endpoint](/core-concepts/routing/), never from `.svelte` files. Create a `db.js` (or similar) that opens the connection once and exposes it as a singleton across the app. Run one-time setup in `hooks.server.js`, and import your database helpers into whichever endpoints need them.
+
+:::tip
+Run [the Svelte CLI](https://svelte.dev/docs/cli/overview) to scaffold common database integrations automatically.
+:::
+
+### Call a separate backend API server
+
+Use [`event.fetch`](/core-concepts/loading-data/) to request data from an external API. You'll need to handle [CORS](https://developer.mozilla.org/en-US/docs/Web/HTTP/CORS), which usually means preflighted requests and extra latency. A request to a different subdomain also adds a DNS lookup and a new TLS handshake.
+
+A proxy avoids the CORS overhead entirely. In production, rewrite a path such as `/api` to your API server; in development, use Vite's [`server.proxy`](https://vitejs.dev/config/server-options.html#server-proxy) option. Exactly how you configure rewrites in production depends on your hosting platform.
+
+If rewrites aren't available on your platform, add an endpoint that forwards the request instead:
+
+```js
+// src/routes/api/[...path]/+server.js
+/** @type {import('./$types').RequestHandler} */
+export function GET({ params, url }) {
+	return fetch(`https://example.com/${params.path + url.search}`);
+}
+```
+
+Depending on what your backend expects, you might also need to forward `POST`, `PATCH`, and similar requests, along with `request.headers`.
+
+### Add server middleware
+
+`adapter-node` builds a middleware you can mount on your own server for production. In development, add middleware through a Vite plugin instead:
+
+```js
+// vite.config.js
+import { sveltekit } from '@sveltejs/kit/vite';
+
+/** @type {import('vite').Plugin} */
+const myPlugin = {
+	name: 'log-request-middleware',
+	configureServer(server) {
+		server.middlewares.use((req, res, next) => {
+			console.log(`Got request ${req.url}`);
+			next();
+		});
+	}
+};
+
+/** @type {import('vite').UserConfig} */
+const config = {
+	plugins: [myPlugin, sveltekit()]
+};
+
+export default config;
+```
+
+See [Vite's `configureServer` docs](https://vitejs.dev/guide/api-plugin.html#configureserver) for details, including how to control plugin ordering.
+
+## What you can build with SvelteKit
+
+See [project types](/getting-started/project-types/) for the kinds of apps SvelteKit supports, from fully static sites to server-rendered apps and APIs.
+
+## Related FAQs
+
+- [Svelte FAQ](https://svelte.dev/docs/svelte/faq)
+- [`vite-plugin-svelte` FAQ](https://github.com/sveltejs/vite-plugin-svelte/blob/main/docs/faq.md)

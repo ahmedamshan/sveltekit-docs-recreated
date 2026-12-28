@@ -1,0 +1,160 @@
+---
+title: Link options
+description: Tune SvelteKit's client-side navigation per link with data-sveltekit-* attributes for preloading, history, focus, and scroll behavior.
+---
+
+SvelteKit navigates between routes using plain `<a>` elements rather than a
+framework-specific `<Link>` component. When you click a link the app owns — as opposed to,
+say, a link to an external site — SvelteKit handles the navigation itself: it imports the
+target route's code and calls whatever load functions it needs to fetch data.
+
+You tune that behavior per link with `data-sveltekit-*` attributes, applied to the `<a>`
+itself or to a parent element. The same attributes also apply to `<form>` elements that use
+`method="GET"`.
+
+## Preload data on hover or tap
+
+Before a browser registers a click, it usually fires a signal that one is coming — the
+mouse resting over a link on desktop, or a `touchstart`/`mousedown` event on mobile.
+SvelteKit can use that signal to start importing a route's code and fetching its data
+early, which typically saves a few hundred milliseconds between a page that feels laggy and
+one that feels instant.
+
+Control this with the `data-sveltekit-preload-data` attribute, which takes one of two
+values:
+
+- `"hover"` — preloading starts once the pointer rests over a link (or on `touchstart`, on
+  mobile)
+- `"tap"` — preloading starts only once a `touchstart` or `mousedown` event fires
+
+The default project template applies `data-sveltekit-preload-data="hover"` to `<body>` in
+`src/app.html`, so every link preloads on hover unless you override it:
+
+```html
+<body data-sveltekit-preload-data="hover">
+	<div style="display: contents">%sveltekit.body%</div>
+</body>
+```
+
+Preloading on hover isn't always the right call — a hover doesn't guarantee a click, and if
+your data changes quickly, a stale preload can be worse than no preload. Use `"tap"` to
+defer the load function until the user actually interacts:
+
+```html
+<a data-sveltekit-preload-data="tap" href="/stonks">
+	Get current stonk values
+</a>
+```
+
+:::tip
+You can also trigger preloading yourself, programmatically, by calling `preloadData` from
+`$app/navigation`.
+:::
+
+Data is never preloaded when the user has requested reduced data usage — that is, when
+[`navigator.connection.saveData`](https://developer.mozilla.org/en-US/docs/Web/API/NetworkInformation/saveData)
+is `true`.
+
+## Preload code separately from data
+
+Even when preloading a link's data doesn't make sense, preloading its _code_ often still
+does. `data-sveltekit-preload-code` works like `data-sveltekit-preload-data`, but accepts
+four values, from most to least eager:
+
+- `"eager"` — every link preloads immediately
+- `"viewport"` — a link preloads once it enters the viewport
+- `"hover"` — code-only preloading on hover
+- `"tap"` — code-only preloading on tap or click
+
+`"viewport"` and `"eager"` only apply to links already present in the DOM right after
+navigation. A link added later — inside an `{#if ...}` block, for example — only preloads
+on `hover` or `tap`, so SvelteKit isn't left observing the DOM aggressively for changes.
+
+Because preloading code is a prerequisite for preloading data, this attribute only has an
+effect when it's more eager than any `data-sveltekit-preload-data` value present on the
+same element. Like data preloading, it's skipped entirely under reduced data usage.
+
+## Force a full-page navigation
+
+Sometimes you want the browser to handle a link natively instead of letting SvelteKit
+intercept it. Add `data-sveltekit-reload`:
+
+```html
+<a data-sveltekit-reload href="/path">Path</a>
+```
+
+This forces a full-page navigation when the link is clicked. Links with `rel="external"`
+get the same treatment automatically, and are also skipped during prerendering.
+
+## Replace history instead of pushing a new entry
+
+Add `data-sveltekit-replacestate` to skip creating a new browser history entry:
+
+```html
+<a data-sveltekit-replacestate href="/path">Path</a>
+```
+
+Clicking the link calls `history.replaceState` instead of `pushState`, replacing the
+current entry rather than adding to it.
+
+## Keep focus after navigation
+
+SvelteKit normally resets focus after a navigation. Sometimes you don't want that — a
+search input that submits as the user types, for instance, should keep focus so typing
+isn't interrupted. Add `data-sveltekit-keepfocus`:
+
+```html
+<form data-sveltekit-keepfocus>
+	<input type="text" name="query">
+</form>
+```
+
+Avoid this attribute on links: the element that would retain focus is the `<a>` tag itself,
+which conflicts with what screen readers and other assistive technology expect after a
+navigation. Only apply it to elements that still exist after the navigation completes — if
+the focused element is gone, focus is lost entirely, which is confusing for assistive
+technology users.
+
+## Disable scroll reset after navigation
+
+By default, an internal navigation scrolls to the top-left of the page (position `0,0`),
+unless the link includes a `#hash`, in which case SvelteKit scrolls to the matching
+element. Add `data-sveltekit-noscroll` to opt a link out of that reset:
+
+```html
+<a href="path" data-sveltekit-noscroll>Path</a>
+```
+
+## Disable an option on nested elements
+
+Any of these attributes can be turned off for a subtree, even if a parent enabled it, using
+the value `"false"`:
+
+```html
+<div data-sveltekit-preload-data>
+	<!-- these links will be preloaded -->
+	<a href="/a">a</a>
+	<a href="/b">b</a>
+	<a href="/c">c</a>
+
+	<div data-sveltekit-preload-data="false">
+		<!-- these links will NOT be preloaded -->
+		<a href="/d">d</a>
+		<a href="/e">e</a>
+		<a href="/f">f</a>
+	</div>
+</div>
+```
+
+Apply an attribute conditionally the same way you would any other:
+
+```svelte
+<div data-sveltekit-preload-data={condition ? 'hover' : false}>
+```
+
+## Next steps
+
+- Learn how SvelteKit selects a route for a given URL in
+  [Advanced routing](/advanced/advanced-routing/).
+- See how a service worker can precache the same routes these attributes preload, in
+  [Service workers](/advanced/service-workers/).

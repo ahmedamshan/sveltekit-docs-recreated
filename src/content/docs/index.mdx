@@ -1,0 +1,52 @@
+---
+title: Home
+description: An audit and recreation of six sections of the SvelteKit documentation, rebuilt on Astro Starlight.
+template: splash
+hero:
+  title: SvelteKit Docs (Recreated)
+  tagline: I audited six sections of the SvelteKit docs and rebuilt them on Astro Starlight.
+  actions:
+    - text: Start with Getting started
+      link: /getting-started/introduction/
+      icon: right-arrow
+    - text: Read the audit report
+      link: /audit-report.pdf
+      icon: document
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+## What this is
+
+I recreated six categories of the [SvelteKit documentation](https://svelte.dev/docs/kit/introduction)
+on [Astro Starlight](https://starlight.astro.build/) as a documentation audit project.
+I read through the original pages, wrote a style guide, and rewrote each page against it
+instead of just copying and reformatting the source. Along the way I paid attention to
+things like SEO fields, heading structure, and using consistent terminology across pages.
+
+There's a separate [audit report](/audit-report.pdf) that goes with this site, covering
+the main problems I found in the original pages and how I fixed them.
+
+## Categories
+
+<CardGrid stagger>
+	<Card title="Getting started" icon="rocket">
+		Introduction, creating a project, project types, project structure, web standards.
+	</Card>
+	<Card title="Core concepts" icon="puzzle">
+		Routing, loading data, form actions, page options, state management.
+	</Card>
+	<Card title="Build and deploy" icon="rocket">
+		Building your app, adapters, zero-config deployments, Node servers, static site generation.
+	</Card>
+	<Card title="Advanced" icon="setting">
+		Advanced routing, hooks, errors, link options, service workers.
+	</Card>
+	<Card title="Best practices" icon="approve-check">
+		Auth, performance, images, accessibility, SEO.
+	</Card>
+	<Card title="Appendix" icon="open-book">
+		FAQ, integrations, migrating to SvelteKit v2, additional resources, glossary.
+	</Card>
+</CardGrid>

@@ -1,0 +1,196 @@
+---
+title: Errors
+description: How SvelteKit distinguishes expected from unexpected errors, renders them, and lets you customize both the shape and the response.
+---
+
+Errors happen. SvelteKit handles them differently depending on where they occur, whether
+you threw them deliberately, and what kind of request triggered them. By default, both
+expected and unexpected errors are represented as a simple `{ message: string }` object —
+you can extend that shape with properties like `code` or `id`, as shown below (in
+TypeScript, this means redefining the `Error` type — see
+[Add type safety to error objects](#add-type-safety-to-error-objects)).
+
+## Throw an expected error
+
+An _expected_ error is one you create deliberately, with the `error` helper imported from
+`@sveltejs/kit`:
+
+```js
+// src/routes/blog/[slug]/+page.server.js
+import { error } from '@sveltejs/kit';
+import * as db from '$lib/server/database';
+
+/** @type {import('./$types').PageServerLoad} */
+export async function load({ params }) {
+	const post = await db.getPost(params.slug);
+
+	if (!post) {
+		error(404, {
+			message: 'Not found'
+		});
+	}
+
+	return { post };
+}
+```
+
+Calling `error(...)` throws an exception that SvelteKit catches: it sets the response
+status to 404 and renders the nearest `+error.svelte` component, where `page.error` holds
+the object you passed as the second argument.
+
+```svelte
+<!-- src/routes/+error.svelte -->
+<script>
+	import { page } from '$app/state';
+</script>
+
+<h1>{page.error.message}</h1>
+```
+
+Add extra properties to the error object if you need them:
+
+```js
+import { error } from '@sveltejs/kit';
+
+error(404, {
+	message: 'Not found',
+	code: 'NOT_FOUND'
+});
+```
+
+Or, for convenience, pass a plain string instead of an object:
+
+```js
+import { error } from '@sveltejs/kit';
+
+error(404, 'Not found');
+```
+
+## Handle unexpected errors
+
+An _unexpected_ error is any other exception raised while handling a request. Because it
+might contain sensitive information, SvelteKit never exposes its message or stack trace to
+the user. By default, the error is printed to the console (or, in production, your server
+logs), while the user only ever sees:
+
+```json
+{ "message": "Internal Error" }
+```
+
+Unexpected errors pass through your `handleError` hook, where you can add your own
+handling — send them to a reporting service, for instance, or return a custom object that
+becomes `page.error`. See [`handleError`](/advanced/hooks/#handleerror) for how to
+implement it.
+
+## Recover from rendering errors
+
+Ordinarily, an error thrown during server-side rendering — inside a component's
+`<script>` block or its template, for example — produces a 500 error page. As of SvelteKit
+2.54 and Svelte 5.53, you can change that by enabling the experimental
+`handleRenderingErrors` option:
+
+```js
+// svelte.config.js
+/** @type {import('@sveltejs/kit').Config} */
+const config = {
+	kit: {
+		experimental: {
+			handleRenderingErrors: true
+		}
+	}
+};
+
+export default config;
+```
+
+With this enabled, SvelteKit wraps your route components in an error boundary. If
+rendering fails, the nearest `+error.svelte` page renders instead — the same as if the
+error had been thrown from a load function. The error is passed to `handleError` first, so
+you can report or transform it before it reaches the component.
+
+:::note
+Because a rendering error happens after the page has already started rendering — and
+multiple boundaries could catch distinct errors in parallel — the `page.error` object is
+not updated. Instead, the error is passed to `+error.svelte` directly, as a prop.
+:::
+
+```svelte
+<!-- +error.svelte -->
+<script>
+	let { error } = $props();
+</script>
+
+<h1>{error.message}</h1>
+```
+
+The same applies to any other error boundary you define:
+
+```svelte
+<svelte:boundary>
+	...
+	{#snippet failed(error: App.Error)}
+		<!-- error went through handleError and is of type App.Error -->
+		{error.message}
+	{/snippet}
+</svelte:boundary>
+```
+
+## Customize the error response
+
+When an error occurs inside `handle` or inside a `+server.js` endpoint, SvelteKit responds
+with either a fallback error page or a JSON representation of the error, depending on the
+request's `Accept` header. Customize the fallback page by adding `src/error.html`:
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>%sveltekit.error.message%</title>
+	</head>
+	<body>
+		<h1>My custom error page</h1>
+		<p>Status: %sveltekit.status%</p>
+		<p>Message: %sveltekit.error.message%</p>
+	</body>
+</html>
+```
+
+SvelteKit replaces `%sveltekit.status%` and `%sveltekit.error.message%` with the actual
+values.
+
+If the error instead comes from a load function while a page is rendering, SvelteKit
+renders the closest `+error.svelte` component to where the error occurred. When the error
+comes from a load function in `+layout(.server).js`, the closest error boundary is an
+`+error.svelte` file _above_ that layout — never next to it. The one exception is the root
+`+layout.js` or `+layout.server.js`: since the root layout would ordinarily contain
+`+error.svelte` itself, SvelteKit responds with the fallback error page instead.
+
+## Add type safety to error objects
+
+If you use TypeScript and want to customize the shape of your errors, declare an
+`App.Error` interface — conventionally in `src/app.d.ts`, though it can live anywhere
+TypeScript can see it:
+
+```ts
+// src/app.d.ts
+declare global {
+	namespace App {
+		interface Error {
+			code: string;
+			id: string;
+		}
+	}
+}
+
+export {};
+```
+
+`App.Error` always includes a `message: string` property, whatever else you add to it.
+
+## Next steps
+
+- Implement `handleError`, `handleValidationError`, and the other request-lifecycle hooks
+  in [Hooks](/advanced/hooks/).
+- See how an unmatched route can render a custom error page in
+  [Advanced routing](/advanced/advanced-routing/#render-a-custom-404-page).

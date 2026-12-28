@@ -1,0 +1,360 @@
+---
+title: Routing
+description: How SvelteKit turns files in src/routes into pages and endpoints, and what each +page, +layout, +error, and +server file controls.
+---
+
+SvelteKit uses a filesystem-based router: the directories inside `src/routes` define the URL paths your app responds to, and the files inside each directory (identified by a `+` prefix) control what renders, what data loads, and what runs on the server. This page walks through each route file type and when to use it.
+
+## How routes map to the filesystem
+
+`src/routes` is the root route. `src/routes/about` creates an `/about` route. `src/routes/blog/[slug]` creates a route with a parameter named `slug`, which lets you load data dynamically when a user requests a page like `/blog/hello-world`. You can point SvelteKit at a different root directory by editing the project config.
+
+Three rules govern how route files behave:
+
+- Every route file can run on the server.
+- Every route file also runs on the client, except `+server` files, which are server-only.
+- `+layout` and `+error` files apply to their own directory and to every subdirectory beneath it.
+
+When you navigate from one page to another, SvelteKit preserves the layout and page components the two routes have in common — see [State management](/core-concepts/state-management/#component-and-page-state-is-preserved) for what that means for your component state.
+
+## Page files: +page.svelte, +page.js, +page.server.js
+
+### +page.svelte renders the page
+
+A `+page.svelte` component defines a page of your app. By default, SvelteKit renders it on the server for the initial request and in the browser for subsequent navigation.
+
+```svelte
+<!-- src/routes/+page.svelte -->
+<h1>Hello and welcome to my site!</h1>
+<a href="/about">About my site</a>
+```
+
+```svelte
+<!-- src/routes/about/+page.svelte -->
+<h1>About this site</h1>
+<p>TODO...</p>
+<a href="/">Home</a>
+```
+
+Use plain `<a>` elements to navigate between routes — SvelteKit doesn't require a framework-specific `<Link>` component.
+
+A page receives data from its load function through the `data` prop:
+
+```svelte
+<!-- src/routes/blog/[slug]/+page.svelte -->
+<script>
+	/** @type {import('./$types').PageProps} */
+	let { data } = $props();
+</script>
+
+<h1>{data.title}</h1>
+<div>{@html data.content}</div>
+```
+
+Since SvelteKit 2.24, a page also receives a `params` prop typed from the route's parameters, which is useful alongside remote functions:
+
+```svelte
+<!-- src/routes/blog/[slug]/+page.svelte -->
+<script>
+	import { getPost } from '../blog.remote';
+
+	/** @type {import('./$types').PageProps} */
+	let { params } = $props();
+
+	const post = $derived(await getPost(params.slug));
+</script>
+
+<h1>{post.title}</h1>
+<div>{@html post.content}</div>
+```
+
+`PageProps` was added in 2.16.0. On earlier versions, or on Svelte 4, type the `data` property individually with `PageData` (`export let data` on Svelte 4).
+
+### +page.js loads data before rendering
+
+When a page needs data before it can render, add a `+page.js` module that exports a load function:
+
+```js
+// src/routes/blog/[slug]/+page.js
+import { error } from '@sveltejs/kit';
+
+/** @type {import('./$types').PageLoad} */
+export function load({ params }) {
+	if (params.slug === 'hello-world') {
+		return {
+			title: 'Hello world!',
+			content: 'Welcome to our blog. Lorem ipsum dolor sit amet...'
+		};
+	}
+
+	error(404, 'Not found');
+}
+```
+
+This load function runs alongside `+page.svelte` — on the server during server-side rendering, and in the browser during client-side navigation. See [Loading data](/core-concepts/loading-data/) for the full API.
+
+`+page.js` can also export values that configure the page's rendering behavior: `export const prerender = true | false | 'auto'`, `export const ssr = true | false`, and `export const csr = true | false`. See [Page options](/core-concepts/page-options/) for details.
+
+### +page.server.js loads data on the server only
+
+If a load function needs to run only on the server — to query a database, or to read a private environment variable — rename `+page.js` to `+page.server.js` and change the type from `PageLoad` to `PageServerLoad`:
+
+```js
+// src/routes/blog/[slug]/+page.server.js
+import { error } from '@sveltejs/kit';
+
+/** @type {import('./$types').PageServerLoad} */
+export async function load({ params }) {
+	const post = await getPostFromDatabase(params.slug);
+
+	if (post) {
+		return post;
+	}
+
+	error(404, 'Not found');
+}
+```
+
+During client-side navigation, SvelteKit fetches this data from the server, so the returned value must be serializable using [devalue](https://github.com/rich-harris/devalue). `+page.server.js` supports the same page options as `+page.js` (`prerender`, `ssr`, `csr`).
+
+A `+page.server.js` file can also export form actions — functions that let you write data to the server through a `<form>` element. See [Form actions](/core-concepts/form-actions/).
+
+## Error boundaries
+
+If a load function throws, SvelteKit renders a default error page. Customize it per route by adding an `+error.svelte` file:
+
+```svelte
+<!-- src/routes/blog/[slug]/+error.svelte -->
+<script>
+	import { page } from '$app/state';
+</script>
+
+<h1>{page.status}: {page.error.message}</h1>
+```
+
+`$app/state` was added in SvelteKit 2.12; on earlier versions or Svelte 4, use `$app/stores` instead.
+
+SvelteKit walks up the directory tree looking for the closest error boundary. If `src/routes/blog/[slug]/+error.svelte` didn't exist, it would try `src/routes/blog/+error.svelte`, then `src/routes/+error.svelte`, before falling back to a static error page (customizable via `src/error.html`). If the error is thrown from the root `+layout` load function, which sits above the root `+error.svelte`, SvelteKit falls straight through to that static fallback. If a `+layout(.server).js` load function throws, the closest usable error boundary is the `+error.svelte` file above that layout, not next to it. A route with no matching page (a 404) uses `src/routes/+error.svelte` or the default error page.
+
+:::caution
+`+error.svelte` is not used when an error is thrown inside the `handle` hook or inside a `+server.js` request handler — see [Errors](https://svelte.dev/docs/kit/errors) for how those are handled instead.
+:::
+
+## Layout files: +layout.svelte, +layout.js, +layout.server.js
+
+Treating every page as a standalone component means repeating shared elements — navigation, footers — in every `+page.svelte`. Layouts let you define that shared markup once.
+
+### +layout.svelte wraps child pages
+
+Create `src/routes/+layout.svelte` to apply a layout to every page. SvelteKit's default layout, used when you don't provide your own, is:
+
+```svelte
+<script>
+	let { children } = $props();
+</script>
+
+{@render children()}
+```
+
+Add whatever markup, styles, and behavior you need — the only requirement is a `@render` tag for the page content:
+
+```svelte
+<!-- src/routes/+layout.svelte -->
+<script>
+	let { children } = $props();
+</script>
+
+<nav>
+	<a href="/">Home</a>
+	<a href="/about">About</a>
+	<a href="/settings">Settings</a>
+</nav>
+
+{@render children()}
+```
+
+With pages defined for `/`, `/about`, and `/settings`, this nav bar stays visible across all three, and navigating between them only swaps the `<h1>` inside `{@render children()}`.
+
+Layouts nest. Given sibling pages like `/settings/profile` and `/settings/notifications` that share a submenu, create a layout that applies only below `/settings`, while still inheriting the root layout's nav:
+
+```svelte
+<!-- src/routes/settings/+layout.svelte -->
+<script>
+	/** @type {import('./$types').LayoutProps} */
+	let { data, children } = $props();
+</script>
+
+<h1>Settings</h1>
+
+<div class="submenu">
+	{#each data.sections as section}
+		<a href="/settings/{section.slug}">{section.title}</a>
+	{/each}
+</div>
+
+{@render children()}
+```
+
+`LayoutProps` was added in 2.16.0; on earlier versions, type these properties individually. By default, each layout inherits the layout above it — when that isn't what you want, [advanced layouts](https://svelte.dev/docs/kit/advanced-routing#Advanced-layouts) let you break out of it.
+
+### +layout.js and +layout.server.js load layout data
+
+Just as `+page.svelte` loads data from `+page.js`, `+layout.svelte` loads data from a load function in `+layout.js`:
+
+```js
+// src/routes/settings/+layout.js
+/** @type {import('./$types').LayoutLoad} */
+export function load() {
+	return {
+		sections: [
+			{ slug: 'profile', title: 'Profile' },
+			{ slug: 'notifications', title: 'Notifications' }
+		]
+	};
+}
+```
+
+Data returned from a layout's load function is available to every child page:
+
+```svelte
+<!-- src/routes/settings/profile/+page.svelte -->
+<script>
+	/** @type {import('./$types').PageProps} */
+	let { data } = $props();
+
+	console.log(data.sections); // [{ slug: 'profile', title: 'Profile' }, ...]
+</script>
+```
+
+To run a layout's load function only on the server, move it to `+layout.server.js` and change the type from `LayoutLoad` to `LayoutServerLoad`. Both `+layout.js` and `+layout.server.js` can export the same page options as page files (`prerender`, `ssr`, `csr`), which then become the defaults for every child page.
+
+## Endpoint files: +server.js
+
+A `+server.js` file, sometimes called an API route, gives you full control over the response — this page calls it an endpoint from here on. Export functions named after HTTP verbs — `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, `HEAD` — that take a `RequestEvent` and return a `Response`:
+
+```js
+// src/routes/api/random-number/+server.js
+import { error } from '@sveltejs/kit';
+
+/** @type {import('./$types').RequestHandler} */
+export function GET({ url }) {
+	const min = Number(url.searchParams.get('min') ?? '0');
+	const max = Number(url.searchParams.get('max') ?? '1');
+
+	const d = max - min;
+
+	if (isNaN(d) || d < 0) {
+		error(400, 'min and max must be numbers, and min must be less than max');
+	}
+
+	const random = min + Math.random() * d;
+
+	return new Response(String(random));
+}
+```
+
+The first argument to `Response` can be a `ReadableStream`, so you can stream large payloads or create server-sent events (except on platforms that buffer responses, such as AWS Lambda). Use the `error`, `redirect`, and `json` helpers from `@sveltejs/kit` for convenience. If a handler throws, the response becomes a JSON representation of the error or a fallback error page — customizable via `src/error.html` — depending on the `Accept` header; the `+error.svelte` component does not render in this case. `+layout` files have no effect on `+server.js` — to run logic before every request, add it to the server `handle` hook instead.
+
+### Receive data with POST, PUT, PATCH, and DELETE
+
+Export `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, or `HEAD` handlers to build a complete API:
+
+```svelte
+<!-- src/routes/add/+page.svelte -->
+<script>
+	let a = $state(0);
+	let b = $state(0);
+	let total = $state(0);
+
+	async function add() {
+		const response = await fetch('/api/add', {
+			method: 'POST',
+			body: JSON.stringify({ a, b }),
+			headers: {
+				'content-type': 'application/json'
+			}
+		});
+
+		total = await response.json();
+	}
+</script>
+
+<input type="number" bind:value={a}> +
+<input type="number" bind:value={b}> =
+{total}
+
+<button onclick={add}>Calculate</button>
+```
+
+```js
+// src/routes/api/add/+server.js
+import { json } from '@sveltejs/kit';
+
+/** @type {import('./$types').RequestHandler} */
+export async function POST({ request }) {
+	const { a, b } = await request.json();
+	return json(a + b);
+}
+```
+
+In general, prefer [form actions](/core-concepts/form-actions/) over a `fetch`-based endpoint like this one for submitting data from the browser. Note also that if a `GET` handler is exported, a `HEAD` request returns its response body's `content-length` automatically.
+
+### Add a fallback method handler
+
+Export a `fallback` handler to match any HTTP method that doesn't have its own export, including uncommon ones like `MOVE`:
+
+```js
+// src/routes/api/add/+server.js
+import { json, text } from '@sveltejs/kit';
+
+/** @type {import('./$types').RequestHandler} */
+export async function POST({ request }) {
+	const { a, b } = await request.json();
+	return json(a + b);
+}
+
+// This handler responds to PUT, PATCH, DELETE, etc.
+/** @type {import('./$types').RequestHandler} */
+export async function fallback({ request }) {
+	return text(`I caught your ${request.method} request!`);
+}
+```
+
+For `HEAD` requests, a `GET` handler takes precedence over `fallback` if both exist.
+
+### Resolve conflicts between a page and an endpoint
+
+A `+server.js` file can live in the same directory as a `+page` file, so the same route can serve either a page or an endpoint. SvelteKit decides which using these rules:
+
+- `PUT`, `PATCH`, `DELETE`, and `OPTIONS` requests always go to `+server.js`, since they don't apply to pages.
+- `GET`, `POST`, and `HEAD` requests go to the page if the `Accept` header prioritizes `text/html` (a browser navigating to the page); otherwise they go to `+server.js`.
+- Responses to `GET` requests include a `Vary: Accept` header, so proxies and browsers cache the HTML and JSON responses separately.
+
+## Type safety with $types
+
+SvelteKit generates a `$types.d.ts` file in a hidden directory whenever you use TypeScript, or JavaScript with JSDoc annotations, giving you type safety on your route files without writing the types by hand.
+
+Annotate `let { data } = $props()` with `PageProps` (or `LayoutProps` in a `+layout.svelte`) to type `data` as whatever the load function returned:
+
+```svelte
+<!-- src/routes/blog/[slug]/+page.svelte -->
+<script>
+	/** @type {import('./$types').PageProps} */
+	let { data } = $props();
+</script>
+```
+
+`PageProps` and `LayoutProps` (added in 2.16.0) also cover other props such as `form` on a page or `children` on a layout. On earlier versions, type each property individually — `PageData` and `ActionData` for a page, `LayoutData` and a `Snippet` for a layout.
+
+Annotate the load function itself with `PageLoad`, `PageServerLoad`, `LayoutLoad`, or `LayoutServerLoad` (matching `+page.js`, `+page.server.js`, `+layout.js`, and `+layout.server.js` respectively) to type-check `params` and the return value. If your editor supports the TypeScript language server, it inserts these types automatically — you can omit them entirely and still get type checking, including from the `svelte-check` command-line tool.
+
+## Other files in a route directory
+
+SvelteKit ignores any file in a route directory that isn't a route file, so you can colocate components and utility modules with the routes that use them. If a component or module is needed by multiple routes, put it in `$lib` instead.
+
+## Next steps
+
+- [Loading data](/core-concepts/loading-data/) — the full load function API referenced throughout this page
+- [Form actions](/core-concepts/form-actions/) — writing data to the server from a `<form>`
+- [Page options](/core-concepts/page-options/) — `prerender`, `ssr`, and `csr` in full
+- [Advanced routing](https://svelte.dev/docs/kit/advanced-routing) — route groups, optional parameters, and matchers

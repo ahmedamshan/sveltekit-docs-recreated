@@ -1,0 +1,170 @@
+---
+title: State management
+description: How to avoid shared server state, keep load functions pure, and share reactive state safely in an app that renders on both server and client.
+---
+
+State management feels different once an app spans both server and client. This page covers the gotchas you'll run into if you're coming from a client-only app.
+
+## Avoid shared state on the server
+
+A browser is stateful — it holds state in memory for as long as the user interacts with the page. A server is, conceptually, stateless: the response depends only on the request. In practice, though, a server process is long-lived and shared by every user hitting it, so storing data in a shared variable is dangerous. Consider this code:
+
+```js
+// +page.server.js
+let user;
+
+/** @type {import('./$types').PageServerLoad} */
+export function load() {
+	return { user };
+}
+
+/** @satisfies {import('./$types').Actions} */
+export const actions = {
+	default: async ({ request }) => {
+		const data = await request.formData();
+
+		// NEVER DO THIS!
+		user = {
+			name: data.get('name'),
+			embarrassingSecret: data.get('secret')
+		};
+	}
+}
+```
+
+Every visitor to this server shares the same `user` variable. If Alice submits an embarrassing secret and Bob visits afterward, Bob sees Alice's secret. Worse, if the server restarts before Alice returns later that day, her data is gone.
+
+Authenticate the user with [cookies](/core-concepts/loading-data/#reading-and-setting-cookies) instead, and persist real data to a database.
+
+## Keep load functions free of side effects
+
+For the same reason, a load function should be pure — no side effects, beyond maybe an occasional `console.log`. It's tempting to write a fetched value into a store or global so components can read it later:
+
+```js
+// +page.js
+import { user } from '$lib/user';
+
+/** @type {import('./$types').PageLoad} */
+export async function load({ fetch }) {
+	const response = await fetch('/api/user');
+
+	// NEVER DO THIS!
+	user.set(await response.json());
+}
+```
+
+This puts one user's data somewhere every user shares, exactly like the server example above. Return the data instead:
+
+```js
+// +page.js
+/** @type {import('./$types').PageLoad} */
+export async function load({ fetch }) {
+	const response = await fetch('/api/user');
+
+	return {
+		user: await response.json()
+	};
+}
+```
+
+Pass that returned value down to the components that need it, or read it back out with [`page.data`](/core-concepts/loading-data/#page-data-and-layout-data). If your app has server-side rendering disabled entirely, there's no risk of leaking one user's data to another — but skip side effects in load functions regardless, since your app stays easier to reason about without them.
+
+## Share state with Svelte's context API
+
+`page.data` and the rest of [app state](https://svelte.dev/docs/kit/$app-state) work on the server without becoming shared state, because they're built on Svelte's context API: the state is attached to the component tree with `setContext`, and each subscriber retrieves it with `getContext`. Use the same pattern for your own state:
+
+```svelte
+<!-- src/routes/+layout.svelte -->
+<script>
+	import { setContext } from 'svelte';
+
+	/** @type {import('./$types').LayoutProps} */
+	let { data } = $props();
+
+	// Pass a function referencing our state
+	// to the context for child components to access
+	setContext('user', () => data.user);
+</script>
+```
+
+```svelte
+<!-- src/routes/user/+page.svelte -->
+<script>
+	import { getContext } from 'svelte';
+
+	// Retrieve user store from context
+	const user = getContext('user');
+</script>
+
+<p>Welcome {user().name}</p>
+```
+
+Passing a function into `setContext`, rather than the value directly, keeps reactivity working across that boundary — see [passing state into functions](https://svelte.dev/docs/svelte/$state#Passing-state-into-functions) for why. On Svelte 5, prefer this universal-reactivity pattern over a `svelte/store`-based one.
+
+Updating context-based state from a deeper page or component while a response is still rendering on the server won't reach a parent component — that parent already finished rendering by the time the value changes. On the client, with client-side rendering enabled (the default), the update does propagate upward through pages, layouts, and components. To avoid a value visibly "flashing" during hydration as a result of this difference, pass state down into components rather than up. If you're not using server-side rendering and won't need it later, you can skip the context API and keep state in a shared module instead.
+
+## Component and page state is preserved
+
+Navigating around your app reuses existing layout and page components rather than recreating them. Take a route like this:
+
+```svelte
+<!-- src/routes/blog/[slug]/+page.svelte -->
+<script>
+	/** @type {import('./$types').PageProps} */
+	let { data } = $props();
+
+	// THIS CODE IS BUGGY!
+	const wordCount = data.content.split(' ').length;
+	const estimatedReadingTime = wordCount / 250;
+</script>
+
+<header>
+	<h1>{data.title}</h1>
+	<p>Reading time: {Math.round(estimatedReadingTime)} minutes</p>
+</header>
+
+<div>{@html data.content}</div>
+```
+
+Navigating from `/blog/my-short-post` to `/blog/my-long-post` doesn't destroy and recreate the layout, the page, or anything inside it. Instead, the `data` prop updates in place — as it would for any Svelte component — and because none of this code reruns, `onMount` and `onDestroy` don't fire again, so `estimatedReadingTime` never recalculates.
+
+Make the value reactive instead:
+
+```svelte
+<!-- src/routes/blog/[slug]/+page.svelte -->
+<script>
+	/** @type {import('./$types').PageProps} */
+	let { data } = $props();
+
+	let wordCount = $derived(data.content.split(' ').length);
+	let estimatedReadingTime = $derived(wordCount / 250);
+</script>
+```
+
+If code inside `onMount` or `onDestroy` needs to rerun after a navigation, use [`afterNavigate`](https://svelte.dev/docs/kit/$app-navigation#afterNavigate) or [`beforeNavigate`](https://svelte.dev/docs/kit/$app-navigation#beforeNavigate) instead.
+
+Reusing components this way preserves things like sidebar scroll position and makes it easy to animate between changing values. When you do want a full destroy-and-remount on navigation, wrap the component in a keyed block:
+
+```svelte
+<script>
+	import { page } from '$app/state';
+</script>
+
+{#key page.url.pathname}
+	<BlogPost title={data.title} content={data.content} />
+{/key}
+```
+
+## Store state in the URL
+
+State that should survive a reload, or that needs to affect server-side rendering — filters or a table's sort order, for example — belongs in URL search parameters, such as `?sort=price&order=ascending`. Set them in an `<a href="...">` or `<form action="...">` attribute, or programmatically with `goto('?key=value')`. Read them inside a load function through its `url` parameter, or inside a component through `page.url.searchParams`.
+
+## Store ephemeral state in snapshots
+
+Some UI state — whether an accordion is open, say — doesn't matter once the user navigates away or reloads, so losing it is fine. Other times you want that same kind of disposable state to survive a round trip to a different page and back, without going as far as storing it in the URL or a database. For that, use [snapshots](https://svelte.dev/docs/kit/snapshots), which associate component state with a history entry.
+
+## Next steps
+
+- [Loading data](/core-concepts/loading-data/) — why a load function must stay pure, and how `page.data` reaches a parent layout
+- [Form actions](/core-concepts/form-actions/) — the same shared-state hazard applies to an action's server-side code
+- [Routing](/core-concepts/routing/) — how SvelteKit decides which layout and page components to reuse during navigation

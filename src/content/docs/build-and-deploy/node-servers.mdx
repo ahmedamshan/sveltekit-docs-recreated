@@ -1,0 +1,273 @@
+---
+title: Node servers
+description: Configure @sveltejs/adapter-node to run SvelteKit as a standalone Node server, covering environment variables and graceful shutdown.
+---
+
+Use [`adapter-node`](https://github.com/sveltejs/kit/tree/main/packages/adapter-node) to generate a standalone Node server for your app.
+
+## Install and configure
+
+Install with `npm i -D @sveltejs/adapter-node`, then add the adapter to `svelte.config.js`:
+
+```js
+// svelte.config.js
+import adapter from '@sveltejs/adapter-node';
+
+/** @type {import('@sveltejs/kit').Config} */
+const config = {
+	kit: {
+		adapter: adapter()
+	}
+};
+
+export default config;
+```
+
+## Deploy the build output
+
+Build your app with `npm run build`. This produces the server in the output directory set by the adapter's `out` option, `build` by default.
+
+To run it, you need that output directory, the project's `package.json`, and the production dependencies in `node_modules`. Generate production dependencies by copying `package.json` and `package-lock.json` to the target machine and running `npm ci --omit dev` (skip this step if your app has no dependencies). Then start the app:
+
+```bash
+node build
+```
+
+Rollup bundles development dependencies into the app. Whether a given package is bundled or left external depends on whether it's listed in `devDependencies` or `dependencies` in your `package.json`.
+
+## Compress responses
+
+If you deploy behind a reverse proxy that already handles SSL or load balancing, it's typically faster to let that layer handle compression too, since Node.js is single-threaded. If you're writing a [custom server](#write-a-custom-server) and want compression middleware there anyway, use [`@polka/compression`](https://www.npmjs.com/package/@polka/compression) rather than the more popular `compression` package — SvelteKit streams responses, and `compression` doesn't support streaming and can error on them.
+
+## Set environment variables
+
+In `dev` and `preview`, SvelteKit reads environment variables from your `.env` file (or `.env.local`, or `.env.[mode]`, [as determined by Vite](https://vitejs.dev/guide/env-and-mode.html#env-files)).
+
+In production, SvelteKit doesn't load `.env` files automatically. Install `dotenv` yourself:
+
+```bash
+npm install dotenv
+```
+
+...and invoke it before running the built app:
+
+```bash
+node -r dotenv/config build
+```
+
+On Node.js v20.6+, use the [`--env-file`](https://nodejs.org/en/learn/command-line/how-to-read-environment-variables-from-nodejs) flag instead:
+
+```bash
+node --env-file=.env build
+```
+
+### Set the host, port, or socket path
+
+The server accepts connections on `0.0.0.0:3000` by default. Override this with the `PORT` and `HOST` environment variables:
+
+```bash
+HOST=127.0.0.1 PORT=4000 node build
+```
+
+Or accept connections on a Unix socket path instead, via `SOCKET_PATH` — when set, this takes precedence over `HOST` and `PORT`:
+
+```bash
+SOCKET_PATH=/tmp/socket node build
+```
+
+### Set the origin for absolute URLs
+
+HTTP gives SvelteKit no reliable way to know the URL a request actually arrived on. Set the `ORIGIN` environment variable to tell it directly:
+
+```bash
+ORIGIN=https://my.site node build
+
+# for local previewing and testing
+ORIGIN=http://localhost:3000 node build
+```
+
+With `ORIGIN` set, a request for `/stuff` correctly resolves to `https://my.site/stuff`. Alternatively, tell SvelteKit which headers carry the protocol and host, and it constructs the origin from those:
+
+```bash
+PROTOCOL_HEADER=x-forwarded-proto HOST_HEADER=x-forwarded-host node build
+```
+
+:::caution
+[`x-forwarded-proto`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/X-Forwarded-Proto) and [`x-forwarded-host`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/X-Forwarded-Host) are de facto standard headers set by reverse proxies (load balancers, CDNs). Only set `PROTOCOL_HEADER` and `HOST_HEADER` if your server sits behind a trusted proxy — otherwise a client can spoof these headers directly. If your proxy runs on a non-standard port and forwards `x-forwarded-port`, set `PORT_HEADER=x-forwarded-port` too.
+
+If `adapter-node` can't determine your deployment's URL, form actions can fail with "Cross-site POST form submissions are forbidden" — that error usually means `ORIGIN` (or the header trio above) isn't set correctly.
+:::
+
+### Read the client IP behind a proxy
+
+`event.getClientAddress()` on the [`RequestEvent`](https://svelte.dev/docs/kit/@sveltejs-kit#RequestEvent) passed to hooks and endpoints returns the client's IP address — by default, the connecting `remoteAddress`. Behind one or more proxies (a load balancer, for instance), that value is the innermost proxy's address rather than the client's. Set `ADDRESS_HEADER` to read the real address from a header instead:
+
+```bash
+ADDRESS_HEADER=True-Client-IP node build
+```
+
+Headers are easy to spoof, so only set `ADDRESS_HEADER` (as with `PROTOCOL_HEADER` and `HOST_HEADER`) when you [know what you're doing](https://adam-p.ca/blog/2022/03/x-forwarded-for/).
+
+When `ADDRESS_HEADER` is `X-Forwarded-For`, its value is a comma-separated list of IP addresses. Set `XFF_DEPTH` to the number of trusted proxies in front of your server, so SvelteKit knows how many entries to skip. With three trusted proxies, the header looks like:
+
+```
+<client address>, <proxy 1 address>, <proxy 2 address>
+```
+
+Reading the left-most address is a common piece of advice, but it leaves you [vulnerable to spoofing](https://adam-p.ca/blog/2022/03/x-forwarded-for/), since a client can prepend fake entries:
+
+```
+<spoofed address>, <client address>, <proxy 1 address>, <proxy 2 address>
+```
+
+SvelteKit instead reads from the *right*, accounting for the trusted-proxy count — with three trusted proxies, set `XFF_DEPTH=3`. If you need the left-most address anyway (for a geolocation feature, say, where realness matters less than trust), read the `x-forwarded-for` header yourself inside your app instead of relying on `ADDRESS_HEADER`.
+
+### Limit request body size
+
+`BODY_SIZE_LIMIT` caps the maximum request body size, including while streaming, in bytes — or with a unit suffix for kilobytes (`K`), megabytes (`M`), or gigabytes (`G`), for example `512K` or `1M`. It defaults to 512kb. Set it to `Infinity` to disable the limit and implement your own check in the [`handle` hook](/advanced/hooks/#handle) instead.
+
+### Control shutdown and idle timeouts
+
+`SHUTDOWN_TIMEOUT` sets how many seconds the server waits before forcefully closing any remaining connections after a `SIGTERM` or `SIGINT` — 30 by default. See [Shut down gracefully](#shut-down-gracefully) for the full sequence.
+
+`IDLE_TIMEOUT` applies only under [socket activation](#use-socket-activation): it's the number of seconds of no requests after which the app puts itself to sleep. Without it, the app runs continuously.
+
+### Tune keep-alive and header timeouts
+
+`KEEP_ALIVE_TIMEOUT` and `HEADERS_TIMEOUT` set, in seconds, Node's [`keepAliveTimeout`](https://nodejs.org/api/http.html#serverkeepalivetimeout) and [`headersTimeout`](https://nodejs.org/api/http.html#serverheaderstimeout) on the underlying HTTP server.
+
+## Configure adapter options
+
+Pass options to the adapter itself in `svelte.config.js`:
+
+```js
+// svelte.config.js
+import adapter from '@sveltejs/adapter-node';
+
+/** @type {import('@sveltejs/kit').Config} */
+const config = {
+	kit: {
+		adapter: adapter({
+			// default options are shown
+			out: 'build',
+			precompress: true,
+			envPrefix: ''
+		})
+	}
+};
+
+export default config;
+```
+
+### Change the output directory
+
+`out` sets the directory the server builds to — `build` by default, so `node build` starts it locally once it exists.
+
+### Enable precompression
+
+`precompress` enables gzip and brotli precompression for assets and prerendered pages. It's `true` by default.
+
+### Rename environment variables
+
+Set `envPrefix` if you need the deployment environment variables above under a different name — for example, to avoid clashing with variables you don't control:
+
+```js
+envPrefix: 'MY_CUSTOM_';
+```
+
+```bash
+MY_CUSTOM_HOST=127.0.0.1 \
+MY_CUSTOM_PORT=4000 \
+MY_CUSTOM_ORIGIN=https://my.site \
+node build
+```
+
+## Shut down gracefully
+
+By default, `adapter-node` shuts down gracefully on `SIGTERM` or `SIGINT`:
+
+1. It rejects new requests ([`server.close`](https://nodejs.org/api/http.html#serverclosecallback)).
+2. It waits for in-flight requests to finish and closes each connection once it's idle ([`server.closeIdleConnections`](https://nodejs.org/api/http.html#servercloseidleconnections)).
+3. It forcefully closes any connections still open after [`SHUTDOWN_TIMEOUT`](#control-shutdown-and-idle-timeouts) seconds ([`server.closeAllConnections`](https://nodejs.org/api/http.html#servercloseallconnections)).
+
+Listen for the `sveltekit:shutdown` event to run cleanup once the HTTP server has closed every connection. Unlike Node's `exit` event, `sveltekit:shutdown` supports asynchronous handlers and always fires once all connections close, even with dangling work like open database connections:
+
+```js
+process.on('sveltekit:shutdown', async (reason) => {
+	await jobs.stop();
+	await db.close();
+});
+```
+
+`reason` is one of:
+
+- `SIGINT` — shutdown was triggered by a `SIGINT` signal
+- `SIGTERM` — shutdown was triggered by a `SIGTERM` signal
+- `IDLE` — shutdown was triggered by [`IDLE_TIMEOUT`](#control-shutdown-and-idle-timeouts)
+
+Write a [custom server](#write-a-custom-server) if you need to customize this shutdown behavior.
+
+## Use socket activation
+
+Most Linux distributions run services under systemd, which can allocate a socket and start or scale your app on demand — a pattern called [socket activation](https://0pointer.de/blog/projects/socket-activated-containers.html). Under socket activation, the OS passes your app two environment variables, `LISTEN_PID` and `LISTEN_FDS`, and the adapter listens on file descriptor 3, which refers to a systemd socket unit you create yourself.
+
+You can still set [`envPrefix`](#rename-environment-variables) alongside socket activation — `LISTEN_PID` and `LISTEN_FDS` are always read without a prefix.
+
+To set it up:
+
+1. Run your app as a [systemd service](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html), either directly on the host or in a container. Pass an [`IDLE_TIMEOUT`](#control-shutdown-and-idle-timeouts) and the app shuts down gracefully after that many idle seconds; systemd restarts it automatically once new requests arrive.
+
+```ini
+# /etc/systemd/system/myapp.service
+[Service]
+Environment=NODE_ENV=production IDLE_TIMEOUT=60
+ExecStart=/usr/bin/node /usr/bin/myapp/build
+```
+
+2. Create a matching [socket unit](https://www.freedesktop.org/software/systemd/man/latest/systemd.socket.html). The adapter accepts only a single socket.
+
+```ini
+# /etc/systemd/system/myapp.socket
+[Socket]
+ListenStream=3000
+
+[Install]
+WantedBy=sockets.target
+```
+
+3. Run `sudo systemctl daemon-reload` so systemd picks up both units, then `sudo systemctl enable --now myapp.socket` to enable the socket on boot and start it immediately. The app starts on the first request to `localhost:3000`.
+
+## Write a custom server
+
+The adapter writes two files to your build directory: `index.js` and `handler.js`. Running `index.js` — for example `node build`, with the default output directory — starts a server on the configured port directly.
+
+To wrap the app in your own server instead, import `handler.js`, which exports a handler compatible with [Express](https://github.com/expressjs/express), [Connect](https://github.com/senchalabs/connect), [Polka](https://github.com/lukeed/polka), or plain [`http.createServer`](https://nodejs.org/dist/latest/docs/api/http.html#httpcreateserveroptions-requestlistener):
+
+```js
+// my-server.js
+import { handler } from './build/handler.js';
+import express from 'express';
+
+const app = express();
+
+// add a route that lives separately from the SvelteKit app
+app.get('/healthcheck', (req, res) => {
+	res.end('ok');
+});
+
+// let SvelteKit handle everything else, including serving prerendered pages and static assets
+app.use(handler);
+
+app.listen(3000, () => {
+	console.log('listening on port 3000');
+});
+```
+
+:::note
+A custom server that imports `handler.js` only honors the request-level variables it reads directly — `ORIGIN`, `PROTOCOL_HEADER`, `HOST_HEADER`, `PORT_HEADER`, `ADDRESS_HEADER`, `XFF_DEPTH`, and `BODY_SIZE_LIMIT`. The server-lifecycle variables (`PORT`, `HOST`, `SOCKET_PATH`, `SHUTDOWN_TIMEOUT`, `IDLE_TIMEOUT`, `KEEP_ALIVE_TIMEOUT`, `HEADERS_TIMEOUT`, `LISTEN_PID`, `LISTEN_FDS`) only apply to the default `node build` server — implement equivalent behavior yourself if your custom server needs it. The example above, for instance, always listens on a hardcoded `3000` regardless of `PORT`.
+:::
+
+## Next steps
+
+- [Zero-config deployments](/build-and-deploy/zero-config-deployments/) — the adapter that installs `adapter-node` automatically for Google Cloud Run.
+- [Static site generation](/build-and-deploy/static-site-generation/) — prerender your whole site instead of running a server.

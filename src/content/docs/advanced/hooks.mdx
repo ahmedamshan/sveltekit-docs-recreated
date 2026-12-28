@@ -1,0 +1,398 @@
+---
+title: Hooks
+description: SvelteKit's server, shared, and universal hooks — handle, handleFetch, handleError, init, reroute, and transport — grouped by where each runs.
+---
+
+Hooks are app-wide functions that SvelteKit calls in response to specific events — a
+request coming in, an unexpected error being thrown, and the app starting up. They give you one
+place to add cross-cutting behavior, like authentication or error reporting, instead of
+repeating it in every route.
+
+You declare hooks in up to three optional files, and where you put a hook determines when
+it runs:
+
+- `src/hooks.server.js` — runs only on the server
+- `src/hooks.client.js` — runs only in the browser
+- `src/hooks.js` — runs on both the server and the client
+
+Code in these modules runs once, when the application starts up, which makes them a
+reasonable place to open a database connection or do other one-time setup.
+
+## Server hooks
+
+The following hooks only run on the server. Declare them in `src/hooks.server.js`.
+
+### handle
+
+`handle` runs every time the SvelteKit server receives a request — whether that happens
+while the app is running or during prerendering — and determines the response. It receives
+an `event` object representing the request and a `resolve` function that renders the
+route and generates a `Response`. Use it to modify response headers or bodies, or to bypass
+SvelteKit's routing entirely.
+
+```js
+// src/hooks.server.js
+/** @type {import('@sveltejs/kit').Handle} */
+export async function handle({ event, resolve }) {
+	if (event.url.pathname.startsWith('/custom')) {
+		return new Response('custom response');
+	}
+
+	const response = await resolve(event);
+	return response;
+}
+```
+
+Requests for static assets — including pages that were already prerendered — never reach
+`handle`. If you don't implement `handle`, it defaults to
+`({ event, resolve }) => resolve(event)`. You can define more than one `handle` function
+and run them in order with the `sequence` helper exported from `@sveltejs/kit/hooks`.
+
+When `handle` runs as part of a remote function request initiated by the client, `route`,
+`params`, and `url` describe the page the remote function was called from — not the URL of
+the endpoint SvelteKit generates for that remote function. Never use these values to decide
+whether a user is authorized to access data: they're part of the request and can be
+manipulated. Queries also don't re-run on navigation unless a query argument changes as a
+result of that navigation, so be mindful of relying on them for anything time-sensitive.
+
+`resolve` takes an optional second argument for finer control over the response:
+
+- `transformPageChunk({ html, done })` — applies a custom transform to the HTML. `done` is
+  `true` on the final chunk. Chunks aren't guaranteed to be well-formed HTML, but they're
+  always split at sensible boundaries, such as `%sveltekit.head%` or a layout/page
+  component.
+- `filterSerializedResponseHeaders(name, value)` — decides which headers are included in
+  the serialized response when a load function fetches a resource. None are included by
+  default.
+- `preload({ type, path })` — decides which files are preloaded via `<link>` tags in
+  `<head>` (or via the `Link` response header, if `output.linkHeaderPreload` is enabled).
+  SvelteKit calls this for every file discovered at build time. By default, `js` and `css`
+  files are preloaded; `asset` files currently are not.
+
+```js
+// src/hooks.server.js
+/** @type {import('@sveltejs/kit').Handle} */
+export async function handle({ event, resolve }) {
+	const response = await resolve(event, {
+		transformPageChunk: ({ html }) => html.replace('old', 'new'),
+		filterSerializedResponseHeaders: (name) => name.startsWith('x-'),
+		preload: ({ type, path }) => type === 'js' || path.includes('/important/')
+	});
+
+	return response;
+}
+```
+
+`resolve(...)` never throws — it always returns a `Promise<Response>` with an appropriate
+status code. If an error is thrown elsewhere inside `handle`, SvelteKit treats it as fatal
+and responds with a JSON representation of the error, or a fallback error page (see
+[Errors](/advanced/errors/)), depending on the request's `Accept` header.
+
+### Store request-scoped data with locals
+
+Populate `event.locals` inside `handle` to attach custom data to a request. SvelteKit
+passes `locals` on to your endpoints and server load functions.
+
+```js
+// src/hooks.server.js
+/** @type {import('@sveltejs/kit').Handle} */
+export async function handle({ event, resolve }) {
+	event.locals.user = await getUserInformation(event.cookies.get('sessionid'));
+
+	const response = await resolve(event);
+	response.headers.set('x-custom-header', 'potato');
+
+	return response;
+}
+```
+
+:::caution
+Modifying response headers isn't always safe. A `Response` returned from
+`Response.redirect()`, for example, has immutable headers, and writing to them throws a
+`TypeError`. Clone the response first, or avoid constructing a response with immutable
+headers in the first place.
+:::
+
+### handleFetch
+
+`handleFetch` modifies or replaces the result of an `event.fetch` call made on the server
+(or during prerendering) — from an endpoint, a load function, a form action, `handle`,
+`handleError`, or `reroute`.
+
+A load function might request a public URL like `https://api.yourapp.com` during
+client-side navigation, but during server-side rendering it can make more sense to hit the
+API directly, bypassing any proxies or load balancers in front of it:
+
+```js
+// src/hooks.server.js
+/** @type {import('@sveltejs/kit').HandleFetch} */
+export async function handleFetch({ request, fetch }) {
+	if (request.url.startsWith('https://api.yourapp.com/')) {
+		// clone the original request, but change the URL
+		request = new Request(
+			request.url.replace('https://api.yourapp.com/', 'http://localhost:9999/'),
+			request
+		);
+	}
+
+	return fetch(request);
+}
+```
+
+Requests made with `event.fetch` follow the browser's credentials model. For same-origin
+requests, the `cookie` and `authorization` headers are forwarded unless `credentials` is
+set to `"omit"`. For cross-origin requests, `cookie` is included when the request URL
+belongs to a subdomain of the app — if your app runs on `my-domain.com` and your API runs
+on `api.my-domain.com`, cookies are included automatically.
+
+If your app and API sit on sibling subdomains instead — `www.my-domain.com` and
+`api.my-domain.com`, say — a cookie that belongs to the shared parent domain
+(`my-domain.com`) is **not** included automatically, because SvelteKit has no way to know
+which domain the cookie belongs to. Forward it yourself in `handleFetch`:
+
+```js
+// src/hooks.server.js
+/** @type {import('@sveltejs/kit').HandleFetch} */
+export async function handleFetch({ event, request, fetch }) {
+	if (request.url.startsWith('https://api.my-domain.com/')) {
+		request.headers.set('cookie', event.request.headers.get('cookie'));
+	}
+
+	return fetch(request);
+}
+```
+
+### handleValidationError
+
+`handleValidationError` runs when a remote function is called with an argument that
+doesn't match its declared Standard Schema. It must return an object matching the shape of
+`App.Error`.
+
+Given a remote function that expects a string argument:
+
+```js
+// todos.remote.js
+import * as v from 'valibot';
+import { query } from '$app/server';
+
+export const getTodo = query(v.string(), (id) => {
+	// implementation...
+});
+```
+
+Calling it with something that doesn't match the schema — a number, say, as in
+`await getTodo(1)` — fails validation. The server responds with a 400 status code, and the
+function throws with the message "Bad Request". Implement `handleValidationError` to
+customize that message or add properties to the error object:
+
+```js
+// src/hooks.server.js
+/** @type {import('@sveltejs/kit').HandleValidationError} */
+export function handleValidationError({ issues }) {
+	return {
+		message: 'No thank you'
+	};
+}
+```
+
+Be careful what you expose here — the most likely reason validation fails is that someone
+is sending a malicious request to your server.
+
+## Hooks shared by client and server
+
+The next two hooks aren't universal — you implement each one twice, once in
+`src/hooks.server.js` and once in `src/hooks.client.js` — but the two implementations share
+a name, a signature, and a purpose.
+
+### handleError
+
+When an unexpected error is thrown while loading, rendering, or inside an endpoint,
+SvelteKit calls `handleError` with the `error`, `event`, `status` code, and `message`. Use
+it to:
+
+- log the error, and
+- return a custom, user-safe representation of it that omits sensitive details such as
+  messages and stack traces. The returned value — `{ message }` by default — becomes
+  `page.error`.
+
+For errors thrown from your own code or from library code your code calls, `status` is
+`500` and `message` is `"Internal Error"`. `error.message` might hold sensitive detail that
+users shouldn't see; `message` is safe to show, if not very informative.
+
+To add fields to `page.error` in a type-safe way, declare an `App.Error` interface (it must
+include `message: string`) in `src/app.d.ts`:
+
+```ts
+// src/app.d.ts
+declare global {
+	namespace App {
+		interface Error {
+			message: string;
+			errorId: string;
+		}
+	}
+}
+
+export {};
+```
+
+Implement the server and client versions in parallel:
+
+```js
+// src/hooks.server.js
+import * as Sentry from '@sentry/sveltekit';
+
+Sentry.init({/*...*/})
+
+/** @type {import('@sveltejs/kit').HandleServerError} */
+export async function handleError({ error, event, status, message }) {
+	const errorId = crypto.randomUUID();
+
+	// example integration with https://sentry.io/
+	Sentry.captureException(error, {
+		extra: { event, errorId, status }
+	});
+
+	return {
+		message: 'Whoops!',
+		errorId
+	};
+}
+```
+
+```js
+// src/hooks.client.js
+import * as Sentry from '@sentry/sveltekit';
+
+Sentry.init({/*...*/})
+
+/** @type {import('@sveltejs/kit').HandleClientError} */
+export async function handleError({ error, event, status, message }) {
+	const errorId = crypto.randomUUID();
+
+	// example integration with https://sentry.io/
+	Sentry.captureException(error, {
+		extra: { event, errorId, status }
+	});
+
+	return {
+		message: 'Whoops!',
+		errorId
+	};
+}
+```
+
+In `src/hooks.client.js`, the type is `HandleClientError` rather than `HandleServerError`,
+and `event` is a `NavigationEvent` rather than a `RequestEvent`.
+
+`handleError` is not called for _expected_ errors — those thrown with the `error` helper
+from `@sveltejs/kit`, covered in [Errors](/advanced/errors/). In development, if an error
+comes from a syntax error in your Svelte code, the error passed in carries a `frame`
+property that highlights where it happened. Make sure `handleError` never throws itself.
+
+### init
+
+`init` runs once, either when the server starts or when the app starts in the browser. It's
+a reasonable place for asynchronous setup work, such as opening a database connection.
+
+```js
+// src/hooks.server.js
+import * as db from '$lib/server/database';
+
+/** @type {import('@sveltejs/kit').ServerInit} */
+export async function init() {
+	await db.connect();
+}
+```
+
+If your environment supports top-level await, `init` is no different from writing that same
+setup at the top level of the module — but some environments, most notably Safari, don't
+support it. In the browser, asynchronous work inside `init` delays hydration, so keep it
+lean.
+
+## Universal hooks
+
+The last two hooks live in `src/hooks.js` and run on both the server and the client.
+
+### reroute
+
+`reroute` runs before `handle` and lets you change how a URL is translated into a route.
+The pathname it returns (`url.pathname` by default) is what SvelteKit uses to select the
+route and its parameters.
+
+Suppose `src/routes/[[lang]]/about/+page.svelte` should be reachable as `/en/about`,
+`/de/ueber-uns`, or `/fr/a-propos`. `reroute` can make that mapping:
+
+```js
+// src/hooks.js
+/** @type {Record<string, string>} */
+const translated = {
+	'/en/about': '/en/about',
+	'/de/ueber-uns': '/de/about',
+	'/fr/a-propos': '/fr/about',
+};
+
+/** @type {import('@sveltejs/kit').Reroute} */
+export function reroute({ url }) {
+	if (url.pathname in translated) {
+		return translated[url.pathname];
+	}
+}
+```
+
+The `lang` parameter is then derived correctly from the returned pathname. `reroute` never
+changes the browser's address bar or the value of `event.url` — it only changes which route
+handles the request.
+
+Since version 2.18, `reroute` can be asynchronous, so it can fetch data from your backend
+to decide where to send a request. Do this carefully, and keep it fast — an async `reroute`
+delays navigation. Use the `fetch` provided as an argument; it carries the same benefits as
+the `fetch` passed to load functions, except that `params` and `id` aren't available to
+[`handleFetch`](#handlefetch) yet, because the route isn't known at this point.
+
+```js
+// src/hooks.js
+/** @type {import('@sveltejs/kit').Reroute} */
+export async function reroute({ url, fetch }) {
+	// ask a special endpoint within your app about the destination
+	if (url.pathname === '/api/reroute') return;
+
+	const api = new URL('/api/reroute', url);
+	api.searchParams.set('pathname', url.pathname);
+
+	const result = await fetch(api).then(r => r.json());
+	return result.pathname;
+}
+```
+
+`reroute` must be pure and idempotent — the same input always produces the same output, with
+no side effects — since SvelteKit relies on this to cache the result on the client and calls
+it only once per unique URL.
+
+### transport
+
+`transport` is a collection of _transporters_ that let you pass custom types — returned
+from load functions and form actions — across the server/client boundary. Each transporter
+has an `encode` function, which runs on the server and returns a falsy value for anything
+that isn't an instance of the type, and a matching `decode` function that reconstructs the
+value in the browser:
+
+```js
+// src/hooks.js
+import { Vector } from '$lib/math';
+
+/** @type {import('@sveltejs/kit').Transport} */
+export const transport = {
+	Vector: {
+		encode: (value) => value instanceof Vector && [value.x, value.y],
+		decode: ([x, y]) => new Vector(x, y)
+	}
+};
+```
+
+## Next steps
+
+- See how errors that reach `handleError` are shaped and rendered in
+  [Errors](/advanced/errors/).
+- Learn how `reroute` fits into SvelteKit's broader routing rules in
+  [Advanced routing](/advanced/advanced-routing/).

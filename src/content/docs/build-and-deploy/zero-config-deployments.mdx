@@ -1,0 +1,34 @@
+---
+title: Zero-config deployments
+description: How adapter-auto detects supported hosts and installs the right SvelteKit adapter automatically, and when to switch to a specific one.
+---
+
+New projects created with `npx sv create` install [`adapter-auto`](https://github.com/sveltejs/kit/tree/main/packages/adapter-auto) by default. At deploy time it detects which supported platform you're on and installs and uses the matching adapter for you, so you don't have to choose one up front.
+
+## Supported platforms
+
+`adapter-auto` currently recognizes:
+
+- **Cloudflare Pages** — `@sveltejs/adapter-cloudflare` (official)
+- **Netlify** — `@sveltejs/adapter-netlify` (official)
+- **Vercel** — `@sveltejs/adapter-vercel` (official)
+- **Azure Static Web Apps** — [`svelte-adapter-azure-swa`](https://github.com/geoffrich/svelte-adapter-azure-swa) (community)
+- **AWS via SST** — [`svelte-kit-sst`](https://github.com/sst/v2/tree/master/packages/svelte-kit-sst) (community)
+- **Google Cloud Run** — [`@sveltejs/adapter-node`](/build-and-deploy/node-servers/) (official)
+
+## Switch to a specific adapter
+
+Once you've settled on a target platform, install its adapter package directly to your `devDependencies`. This pins the adapter in your lockfile and slightly speeds up CI installs, since `adapter-auto` no longer has to resolve it during the build.
+
+## Add adapter-specific options
+
+`adapter-auto` doesn't accept any options itself. To set configuration such as `{ edge: true }` on `adapter-vercel` or `adapter-netlify`, install the underlying adapter directly and configure it as described on [Adapters](/build-and-deploy/adapters/#configure-an-adapter).
+
+## Add support for another platform
+
+To add zero-config support for a community adapter, edit [`adapters.js`](https://github.com/sveltejs/kit/blob/main/packages/adapter-auto/adapters.js) in the SvelteKit repository and open a pull request.
+
+## Next steps
+
+- [Adapters](/build-and-deploy/adapters/) — how adapters work and how to configure one manually.
+- [Node servers](/build-and-deploy/node-servers/) — the adapter `adapter-auto` installs for Google Cloud Run.

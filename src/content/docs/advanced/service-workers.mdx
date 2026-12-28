@@ -1,0 +1,194 @@
+---
+title: Service workers
+description: Register a SvelteKit service worker to precache built assets, work offline, and control when updates take effect.
+---
+
+A service worker acts as a proxy for network requests inside your app. That's what makes
+offline support possible — but even when you don't need offline support, a service worker
+is often worth adding to speed up navigation by precaching your built JS and CSS.
+
+Add a `src/service-worker.js` file (or `src/service-worker/index.js`) and SvelteKit bundles
+it and registers it automatically.
+
+## Access build info inside the service worker
+
+Inside the service worker, import from the `$service-worker` module to get the paths to
+every static asset, build file, and prerendered page. It also provides an app version
+string you can use to name your cache uniquely, and the deployment's `base` path. Any
+`define` values from your Vite config are applied to the service worker build too, just as
+they are to your server and client builds.
+
+The example below caches the built app and everything in `static` eagerly, then caches
+every other request as it happens — so a page a user has already visited keeps working
+offline:
+
+```js
+// src/service-worker.js
+// Disables access to DOM typings like `HTMLElement` which are not available
+// inside a service worker and instantiates the correct globals
+/// <reference no-default-lib="true"/>
+/// <reference lib="esnext" />
+/// <reference lib="webworker" />
+
+// Ensures that the `$service-worker` import has proper type definitions
+/// <reference types="@sveltejs/kit" />
+
+// Only necessary if you have an import from `$env/static/public`
+/// <reference types="../.svelte-kit/ambient.d.ts" />
+
+import { build, files, version } from '$service-worker';
+
+// This gives `self` the correct types
+const self = /** @type {ServiceWorkerGlobalScope} */ (/** @type {unknown} */ (globalThis.self));
+
+// Create a unique cache name for this deployment
+const CACHE = `cache-${version}`;
+
+const ASSETS = [
+	...build, // the app itself
+	...files  // everything in `static`
+];
+
+self.addEventListener('install', (event) => {
+	// Create a new cache and add all files to it
+	async function addFilesToCache() {
+		const cache = await caches.open(CACHE);
+		await cache.addAll(ASSETS);
+	}
+
+	event.waitUntil(addFilesToCache());
+});
+
+self.addEventListener('activate', (event) => {
+	// Remove previous cached data from disk
+	async function deleteOldCaches() {
+		for (const key of await caches.keys()) {
+			if (key !== CACHE) await caches.delete(key);
+		}
+	}
+
+	event.waitUntil(deleteOldCaches());
+});
+
+self.addEventListener('fetch', (event) => {
+	// ignore POST requests etc
+	if (event.request.method !== 'GET') return;
+
+	async function respond() {
+		const url = new URL(event.request.url);
+		const cache = await caches.open(CACHE);
+
+		// `build`/`files` can always be served from the cache
+		if (ASSETS.includes(url.pathname)) {
+			const response = await cache.match(url.pathname);
+
+			if (response) {
+				return response;
+			}
+		}
+
+		// for everything else, try the network first, but
+		// fall back to the cache if we're offline
+		try {
+			const response = await fetch(event.request);
+
+			// if we're offline, fetch can return a value that is not a Response
+			// instead of throwing - and we can't pass this non-Response to respondWith
+			if (!(response instanceof Response)) {
+				throw new Error('invalid response from fetch');
+			}
+
+			if (response.status === 200 && !response.headers.get('cache-control')?.includes('no-store')) {
+				cache.put(event.request, response.clone());
+			}
+
+			return response;
+		} catch (err) {
+			const response = await cache.match(event.request);
+
+			if (response) {
+				return response;
+			}
+
+			// if there's no cache, then just error out
+			// as there is nothing we can do to respond to this request
+			throw err;
+		}
+	}
+
+	event.respondWith(respond());
+});
+```
+
+:::caution
+Cache carefully. Stale data can be worse than data that's unavailable offline. Because
+browsers evict caches once they get too full, also avoid caching large assets like video
+files.
+:::
+
+`build` and `prerendered` are both empty arrays during development, since neither exists
+yet.
+
+## Register the service worker manually
+
+Disable SvelteKit's automatic registration if you need to register the service worker with
+your own logic. The default registration looks like this:
+
+```js
+import { dev } from '$app/environment';
+
+if ('serviceWorker' in navigator) {
+	addEventListener('load', function () {
+		navigator.serviceWorker.register('./path/to/service-worker.js', {
+			type: dev ? 'module' : 'classic'
+		});
+	});
+}
+```
+
+The service worker is bundled for production, but not during development.
+
+## Control when updates take effect
+
+Browsers check for an updated service worker on a full-page navigation within its scope,
+and after functional events like `push` or `sync`. A client-side navigation is neither, so
+navigating around your app doesn't by itself pick up a new deployment's service worker.
+
+SvelteKit calls `registration.update()` as part of its own error recovery: if a route
+module fails to load or a navigation ends in an error status, and version polling detects
+that the app has been redeployed, SvelteKit updates the service worker before falling back
+to a full-page navigation.
+
+To pick up new deployments more eagerly, trigger an update check yourself — for example, on
+every client-side navigation, from your root layout:
+
+```js
+import { afterNavigate } from '$app/navigation';
+
+afterNavigate(async () => {
+	if ('serviceWorker' in navigator) {
+		const registration = await navigator.serviceWorker.getRegistration();
+		await registration?.update();
+	}
+});
+```
+
+This doesn't make a new service worker take over the current page immediately — it
+installs in the background and takes over once every tab controlled by the old service
+worker has closed.
+
+## Other solutions
+
+SvelteKit's built-in service worker support covers most needs without extra tooling.
+Outside of SvelteKit, many PWA projects use the
+[Workbox](https://web.dev/learn/pwa/workbox) library instead — if you're already familiar
+with it, the [Vite PWA plugin](https://vite-pwa-org.netlify.app/frameworks/sveltekit.html)
+might suit you better than SvelteKit's default.
+
+## Next steps
+
+- Read the
+  [MDN guide to service workers](https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API/Using_Service_Workers)
+  for background on the underlying browser API.
+- Pair a service worker with [Link options](/advanced/link-options/) to preload the routes
+  it will later serve from cache.

@@ -1,0 +1,95 @@
+---
+title: Web standards
+description: The standard Web APIs SvelteKit builds on — fetch, Request, Response, Headers, FormData, streams, URL, and Web Crypto.
+---
+
+SvelteKit builds on standard [Web APIs](https://developer.mozilla.org/en-US/docs/Web/API) instead of inventing its own, so the web development skills you already have carry over directly — and time spent learning SvelteKit makes you a better web developer generally. These APIs are available in every modern browser and in most non-browser JavaScript environments, including Cloudflare Workers, Deno, and Vercel Functions.
+
+## Fetch APIs
+
+SvelteKit uses [`fetch`](https://developer.mozilla.org/en-US/docs/Web/API/fetch) to get data from the network. It's available in hooks and in endpoints — `+server.js` files — as well as in the browser.
+
+:::note
+A special version of `fetch` is available in load functions, server hooks, endpoints, and remote functions. It invokes endpoints directly during server-side rendering — without making an HTTP call — while preserving credentials, and it accepts relative URLs where a server-side `fetch` normally requires a fully qualified one. To make a credentialed fetch from server-side code outside a load function, explicitly pass the `cookie` header, the `authorization` header, or both.
+:::
+
+Beyond `fetch` itself, the [Fetch API](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API) includes these interfaces:
+
+### Request
+
+A [`Request`](https://developer.mozilla.org/en-US/docs/Web/API/Request) instance is available in hooks and endpoints as `event.request`. It has methods like `request.json()` and `request.formData()` for reading data posted to an endpoint.
+
+### Response
+
+A [`Response`](https://developer.mozilla.org/en-US/docs/Web/API/Response) instance is what `await fetch(...)` returns, and what handlers in `+server.js` files return. At its core, a SvelteKit app turns a `Request` into a `Response`.
+
+### Headers
+
+The [`Headers`](https://developer.mozilla.org/en-US/docs/Web/API/Headers) interface reads incoming `request.headers` and sets outgoing `response.headers`. This example reads a header from the request and sets one on the response:
+
+```js
+// src/routes/what-is-my-user-agent/+server.js
+/** @type {import('./$types').RequestHandler} */
+export function GET({ request }) {
+	// log all headers
+	console.log(...request.headers);
+
+	// create a JSON Response using a header we received
+	return Response.json({
+		// retrieve a specific header
+		userAgent: request.headers.get('user-agent')
+	}, {
+		// set a header on the response
+		headers: { 'x-custom-header': 'potato' }
+	});
+}
+```
+
+## FormData
+
+Native HTML form submissions arrive as [`FormData`](https://developer.mozilla.org/en-US/docs/Web/API/FormData) objects.
+
+```js
+// src/routes/hello/+server.js
+/** @type {import('./$types').RequestHandler} */
+export async function POST(event) {
+	const body = await event.request.formData();
+
+	// log all fields
+	console.log([...body]);
+
+	return Response.json({
+		// get a specific field's value
+		name: body.get('name') ?? 'world'
+	});
+}
+```
+
+## Stream APIs
+
+Most endpoints return complete data, as in the examples above. When a response is too large to hold in memory at once, or arrives in chunks, use the platform's [streams](https://developer.mozilla.org/en-US/docs/Web/API/Streams_API) instead: `ReadableStream`, `WritableStream`, and `TransformStream`.
+
+## URL APIs
+
+The [`URL`](https://developer.mozilla.org/en-US/docs/Web/API/URL) interface represents URLs and exposes properties like `origin` and `pathname` (and, in the browser, `hash`). You'll encounter it as `event.url` in hooks and endpoints, as `page.url` on a route, and as `from` and `to` in navigation lifecycle callbacks.
+
+### URLSearchParams
+
+Read query parameters from any URL through `url.searchParams`, an instance of [`URLSearchParams`](https://developer.mozilla.org/en-US/docs/Web/API/URLSearchParams):
+
+```js
+const foo = url.searchParams.get('foo');
+```
+
+## Web Crypto
+
+The [Web Crypto API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Crypto_API) is available through the global `crypto` object. SvelteKit uses it internally for Content Security Policy headers, and you can use it too — for generating a UUID, for example:
+
+```js
+const uuid = crypto.randomUUID();
+```
+
+## Next steps
+
+- [Project structure](/getting-started/project-structure/) to see where route files that use these APIs live.
+- [Project types](/getting-started/project-types/) to see how rendering choices affect where these APIs run.

@@ -1,0 +1,96 @@
+---
+title: Project structure
+description: How SvelteKit organizes a project — the src, static, and tests directories, app.html placeholders, and config files.
+---
+
+A SvelteKit project follows a consistent layout, so once you recognize the pattern in one project you recognize it in every project. Here's what `npx sv create` scaffolds:
+
+```txt
+my-project/
+├ src/
+│ ├ lib/
+│ │ └ [your lib files]
+│ ├ params/
+│ │ └ [your param matchers]
+│ ├ routes/
+│ │ └ [your routes]
+│ ├ service-worker.js
+│ ├ app.html
+│ ├ error.html
+│ ├ hooks.client.js
+│ ├ hooks.server.js
+│ └ instrumentation.server.js
+├ static/
+│ └ [your static assets]
+├ tests/
+│ └ [your tests]
+├ package.json
+├ svelte.config.js
+├ tsconfig.json
+└ vite.config.js
+```
+
+You'll also find common files like `.gitignore` and `.npmrc`, plus `.prettierrc`, `eslint.config.js`, and similar files if you chose those options when you ran `npx sv create`.
+
+## Project files
+
+### src
+
+The `src` directory holds your project's code. Everything in it is optional except `src/routes` and `src/app.html`.
+
+- `lib` holds your library code — utilities and components — importable via the `$lib` alias, or packaged for distribution with `svelte-package`. A directory named `server`, at any depth inside `lib`, marks the code inside it as server-only: SvelteKit blocks client code from importing it.
+- `params` holds any param matchers your app needs.
+- `routes` holds your app's routes. You can also colocate components that only a single route uses here.
+- `app.html` is your page template — an HTML document with these placeholders:
+
+  | Placeholder | Renders |
+  |---|---|
+  | `%sveltekit.head%` | The `<link>` and `<script>` elements the app needs, plus any `<svelte:head>` content. |
+  | `%sveltekit.body%` | The markup for the current route. Place it inside a `<div>` or other element rather than directly inside `<body>` — otherwise a browser extension that injects elements into `<body>` can conflict with hydration. SvelteKit warns you in development if this isn't the case. |
+  | `%sveltekit.assets%` | `paths.assets` if you set it, otherwise a relative path to `paths.base`. |
+  | `%sveltekit.nonce%` | A CSP nonce for any links and scripts you include manually. |
+  | `%sveltekit.env.[NAME]%` | The `[NAME]` environment variable at render time. `[NAME]` must start with your public prefix (`PUBLIC_` by default) or be declared as public in `src/env`. Falls back to `''` if there's no match. |
+  | `%sveltekit.version%` | The app version, set via the `version` config option. |
+
+- `error.html` renders when everything else fails. It supports two placeholders: `%sveltekit.status%` (the HTTP status) and `%sveltekit.error.message%` (the error message).
+- `hooks.client.js` holds your client hooks.
+- `hooks.server.js` holds your server hooks.
+- `service-worker.js` holds your service worker.
+- `instrumentation.server.js` holds your observability setup. This requires adapter support — where supported, it's guaranteed to run before the rest of your application code loads.
+
+Whether these files end in `.js` or `.ts` depends on whether you chose TypeScript when you created the project. If you added Vitest during setup, your unit tests live in `src` alongside the code they test, with a `.test.js` extension.
+
+### static
+
+Static assets that must keep their exact name — `robots.txt`, for example — go here. Prefer importing assets instead of placing them in `static/`: an import lets Vite assign the file a unique, content-hashed name so it can be cached safely.
+
+### tests
+
+If you added Playwright for browser testing during setup, its tests live here.
+
+### package.json
+
+Your `package.json` must list `@sveltejs/kit`, `svelte`, and `vite` as dev dependencies. When you scaffold a project with `npx sv create`, it also sets `"type": "module"`, so `.js` files are interpreted as native JavaScript modules using `import` and `export`. Give legacy CommonJS files a `.cjs` extension instead.
+
+### svelte.config.js
+
+This file holds your Svelte and SvelteKit configuration.
+
+### vite.config.js
+
+A SvelteKit project is a Vite project that uses the `@sveltejs/kit/vite` plugin, alongside any other Vite configuration. The plugin reads your Svelte and SvelteKit configuration.
+
+### tsconfig.json
+
+This file — or `jsconfig.json`, if you prefer type-checked `.js` files over `.ts` — configures TypeScript when you enable typechecking during `npx sv create`. Because SvelteKit depends on specific configuration values, it generates its own `.svelte-kit/tsconfig.json` for your config to extend. To change top-level options like `include` and `exclude`, extend the generated config rather than overriding it directly.
+
+## Other files
+
+### .svelte-kit
+
+As you develop and build your project, SvelteKit generates files into a `.svelte-kit` directory (configurable via the `outDir` option). Ignore its contents and delete the directory whenever you like — SvelteKit regenerates it on the next `dev` or `build`.
+
+## Next steps
+
+- [Web standards](/getting-started/web-standards/) to see the platform APIs your route files use.
+- [Project types](/getting-started/project-types/) to see how this structure supports different rendering strategies.

@@ -1,0 +1,342 @@
+---
+title: Advanced routing
+description: Match variable-length paths with rest parameters, validate params with matchers, and control SvelteKit's layout inheritance.
+---
+
+SvelteKit's router handles more than static and dynamic segments. This page covers four
+techniques for matching non-trivial URLs — rest parameters, optional parameters, matchers,
+and route sort order — plus how to reorganize your layout hierarchy independently of your
+route hierarchy.
+
+## Rest parameters
+
+When a route can have an unknown number of segments, use rest syntax. To implement a
+GitHub-style file viewer, for example, create a route like this:
+
+```sh
+/[org]/[repo]/tree/[branch]/[...file]
+```
+
+A request for `/sveltejs/kit/tree/main/documentation/docs/04-advanced-routing.md`
+resolves to these parameters:
+
+```js
+{
+	org: 'sveltejs',
+	repo: 'kit',
+	branch: 'main',
+	file: 'documentation/docs/04-advanced-routing.md'
+}
+```
+
+:::caution
+`src/routes/a/[...rest]/z/+page.svelte` matches `/a/z` — with no value for `rest` at all —
+as well as `/a/b/z` and `/a/b/c/z`. Validate the rest parameter's value, for example with a
+[matcher](#validate-route-parameters-with-matchers), before you trust it.
+:::
+
+### Render a custom 404 page
+
+Rest parameters also let you render a custom 404 page for one section of your site. Given
+this route tree:
+
+```plaintext
+src/routes/
+├ marx-brothers/
+│ ├ chico/
+│ ├ harpo/
+│ ├ groucho/
+│ └ +error.svelte
+└ +error.svelte
+```
+
+Visiting `/marx-brothers/karl` doesn't match any route, so `marx-brothers/+error.svelte`
+never renders — SvelteKit falls back to the root error page instead. To render the nested
+error page, add a route that matches any `/marx-brothers/*` request and return a 404 from
+it:
+
+```plaintext
+src/routes/
+├ marx-brothers/
+│ ├ [...path]/
+│ ├ chico/
+│ ├ harpo/
+│ ├ groucho/
+│ └ +error.svelte
+└ +error.svelte
+```
+
+```js
+// src/routes/marx-brothers/[...path]/+page.js
+import { error } from '@sveltejs/kit';
+
+/** @type {import('./$types').PageLoad} */
+export function load(event) {
+	error(404, 'Not Found');
+}
+```
+
+If you don't handle a 404 case this way, it still reaches your
+[`handleError`](/advanced/hooks/#handleerror) hook.
+
+## Optional parameters
+
+A route like `[lang]/home` requires the `lang` parameter. Wrap the parameter in a second
+pair of brackets — `[[lang]]/home` — to make it optional, so that both `/home` and
+`/en/home` resolve to the same route.
+
+An optional parameter can't follow a rest parameter (`[...rest]/[[optional]]`), because
+parameters are matched greedily and the optional one would never receive a value.
+
+## Validate route parameters with matchers
+
+A route like `src/routes/fruits/[page]` matches `/fruits/apple`, but it also matches
+`/fruits/rocketship` — which you probably don't want. Add a _matcher_ to `src/params` to
+constrain which values a parameter accepts. A matcher takes the parameter string and
+returns `true` if it's valid:
+
+```js
+// src/params/fruit.js
+/**
+ * @param {string} param
+ * @return {param is ('apple' | 'orange')}
+ * @satisfies {import('@sveltejs/kit').ParamMatcher}
+ */
+export function match(param) {
+	return param === 'apple' || param === 'orange';
+}
+```
+
+Reference it in the route directory name:
+
+```sh
+src/routes/fruits/[page=fruit]
+```
+
+If the pathname doesn't match, SvelteKit tries other routes — in the order described below
+— before returning a 404. Every module in `src/params` is treated as a matcher, except
+`*.test.js` and `*.spec.js` files, which you can use to unit test your matchers. Matchers
+run both on the server and in the browser.
+
+## Control the order routes are matched
+
+More than one route can match a given path. These five routes, for instance, would all
+match `/foo-abc`:
+
+```sh
+src/routes/[...catchall]/+page.svelte
+src/routes/[[a=x]]/+page.svelte
+src/routes/[b]/+page.svelte
+src/routes/foo-[c]/+page.svelte
+src/routes/foo-abc/+page.svelte
+```
+
+SvelteKit sorts routes by specificity to decide which one wins:
+
+- A more specific route outranks a less specific one — a route with no parameters beats a
+  route with one dynamic parameter, and so on.
+- A parameter with a [matcher](#validate-route-parameters-with-matchers) (`[name=type]`)
+  outranks one without (`[name]`).
+- `[[optional]]` and `[...rest]` parameters are ignored unless they're the final part of
+  the route, in which case they rank lowest. `x/[[y]]/z` is treated the same as `x/z` for
+  sorting purposes.
+- Ties are broken alphabetically.
+
+Applied to the routes above, the sort order is:
+
+```sh
+src/routes/foo-abc/+page.svelte
+src/routes/foo-[c]/+page.svelte
+src/routes/[[a=x]]/+page.svelte
+src/routes/[b]/+page.svelte
+src/routes/[...catchall]/+page.svelte
+```
+
+So `/foo-abc` invokes `foo-abc/+page.svelte`, and `/foo-def` invokes `foo-[c]/+page.svelte`
+rather than a less specific route.
+
+## Escape special characters in route names
+
+Some characters can't be used on the filesystem: `/` on Linux and macOS, and
+`\ / : * ? " < > |` on Windows. `#` and `%` have special meaning in URLs, and `[ ] ( )`
+have special meaning to SvelteKit — so none of these can appear directly in a route
+segment.
+
+To use one of these characters, escape it as `[x+nn]`, where `nn` is its hexadecimal
+character code:
+
+| Character | Escape |
+|---|---|
+| `\` | `[x+5c]` |
+| `/` | `[x+2f]` |
+| `:` | `[x+3a]` |
+| `*` | `[x+2a]` |
+| `?` | `[x+3f]` |
+| `"` | `[x+22]` |
+| `<` | `[x+3c]` |
+| `>` | `[x+3e]` |
+| `\|` | `[x+7c]` |
+| `#` | `[x+23]` |
+| `%` | `[x+25]` |
+| `[` | `[x+5b]` |
+| `]` | `[x+5d]` |
+| `(` | `[x+28]` |
+| `)` | `[x+29]` |
+
+For example, a `/smileys/:-)` route lives at
+`src/routes/smileys/[x+3a]-[x+29]/+page.svelte`. Find a character's hexadecimal code in
+JavaScript with:
+
+```js
+':'.charCodeAt(0).toString(16); // '3a', hence '[x+3a]'
+```
+
+Unicode escape sequences work too, in the format `[u+nnnn]`, where `nnnn` is a value
+between `0000` and `10ffff`. You rarely need these — an unencoded character usually works
+directly — but they're available if, for example, your filesystem can't handle an emoji in
+a filename. These two routes are equivalent:
+
+```sh
+src/routes/[u+d83e][u+dd2a]/+page.svelte
+src/routes/🤪/+page.svelte
+```
+
+Unlike JavaScript string escaping, a Unicode escape sequence here doesn't need surrogate
+pairs for code points above `ffff`. See
+[Programming with Unicode](https://unicodebook.readthedocs.io/unicode_encodings.html) for
+more on Unicode encodings.
+
+TypeScript [struggles with directories that start with a `.` character](https://github.com/microsoft/TypeScript/issues/13399),
+so encoding the leading dot is useful for routes like
+[`.well-known`](https://en.wikipedia.org/wiki/Well-known_URI):
+`src/routes/[x+2e]well-known/...`.
+
+## Advanced layouts
+
+By default, the layout hierarchy mirrors the route hierarchy. Layout groups let you change
+that.
+
+### Group routes without changing the URL
+
+Wrap a directory name in parentheses to group routes under a shared layout without adding
+a segment to the URL. Suppose `/dashboard` and `/item` are "app" routes that share one
+layout, while `/about` and `/testimonials` are "marketing" routes that share a different
+one:
+
+```plaintext
+src/routes/
+│ (app)/
+│ ├ dashboard/
+│ ├ item/
+│ └ +layout.svelte
+│ (marketing)/
+│ ├ about/
+│ ├ testimonials/
+│ └ +layout.svelte
+├ admin/
+└ +layout.svelte
+```
+
+Unlike `admin`, `(app)` and `(marketing)` don't appear in the URL pathname. You can also
+place a `+page` directly inside a group — for example, if `/` should be an `(app)` or
+`(marketing)` page.
+
+The root layout applies to every route by default (it renders `{@render children()}` if
+you don't define one). The `/admin` route above doesn't inherit either the `(app)` or
+`(marketing)` layout, because it sits outside both groups.
+
+### Break out of the layout hierarchy
+
+A page or layout can reset its own inheritance chain instead of using the layout its file
+location implies. Append `@` and a segment name to do this — or use `@` alone, with nothing
+after it, to reset all the way to the root layout.
+
+Take an `/item/[id]/embed` route inside the `(app)` group above:
+
+```plaintext
+src/routes/
+├ (app)/
+│ ├ item/
+│ │ ├ [id]/
+│ │ │ ├ embed/
+│ │ │ │ └ +page.svelte
+│ │ │ └ +layout.svelte
+│ │ └ +layout.svelte
+│ └ +layout.svelte
+└ +layout.svelte
+```
+
+Ordinarily this page inherits the root layout, the `(app)` layout, the `item` layout, and
+the `[id]` layout. Renaming the file changes which of those it inherits:
+
+- `+page@[id].svelte` — inherits from `(app)/item/[id]/+layout.svelte`
+- `+page@item.svelte` — inherits from `(app)/item/+layout.svelte`
+- `+page@(app).svelte` — inherits from `(app)/+layout.svelte`
+- `+page@.svelte` — inherits from the root `+layout.svelte`
+
+```plaintext
+src/routes/
+├ (app)/
+│ ├ item/
+│ │ ├ [id]/
+│ │ │ ├ embed/
+│ │ │ │ └ +page@(app).svelte
+│ │ │ └ +layout.svelte
+│ │ └ +layout.svelte
+│ └ +layout.svelte
+└ +layout.svelte
+```
+
+Layouts can break out of their own parent hierarchy the same way. A `+layout@.svelte` file
+resets the hierarchy for every route beneath it:
+
+```plaintext
+src/routes/
+├ (app)/
+│ ├ item/
+│ │ ├ [id]/
+│ │ │ ├ embed/
+│ │ │ │ └ +page.svelte  // uses (app)/item/[id]/+layout.svelte
+│ │ │ ├ +layout.svelte  // inherits from (app)/item/+layout@.svelte
+│ │ │ └ +page.svelte    // uses (app)/item/+layout@.svelte
+│ │ └ +layout@.svelte   // inherits from root layout, skipping (app)/+layout.svelte
+│ └ +layout.svelte
+└ +layout.svelte
+```
+
+### Decide when to reach for layout groups
+
+Layout groups aren't the right tool for every case — forcing one can lead to deeply nested
+`(group)` directories, or a group created for a single outlier route. Composition (a
+reusable load function or Svelte component) or a plain if-statement often solves the same
+problem more directly. This layout, for instance, rewinds to the root layout and reuses a
+shared component and load function:
+
+```svelte
+<!-- src/routes/nested/route/+layout@.svelte -->
+<script>
+	import ReusableLayout from '$lib/ReusableLayout.svelte';
+	let { data, children } = $props();
+</script>
+
+<ReusableLayout {data}>
+	{@render children()}
+</ReusableLayout>
+```
+
+```js
+// src/routes/nested/route/+layout.js
+import { reusableLoad } from '$lib/reusable-load-function';
+
+/** @type {import('./$types').PageLoad} */
+export function load(event) {
+	// add additional logic here, if needed
+	return reusableLoad(event);
+}
+```
+
+## Next steps
+
+- See how unmatched and thrown routes surface in [Errors](/advanced/errors/).
+- Learn how every matched request passes through [Hooks](/advanced/hooks/) before it
+  reaches a route.

@@ -1,0 +1,121 @@
+---
+title: Performance
+description: Diagnose slow SvelteKit apps with the right tools, then optimize assets, JavaScript size, navigation, and hosting to improve real-world speed.
+---
+
+SvelteKit optimizes for speed by default — code-splitting, asset preloading, file hashing, request coalescing, parallel loading, data inlining, conservative invalidation, prerendering, and link preloading all happen without configuration. This page covers how to measure what's still slow, and the levers you have to fix it.
+
+## Measure before you optimize
+
+For a deployed site, run [PageSpeed Insights](https://pagespeed.web.dev/) or [WebPageTest](https://www.webpagetest.org/). For local investigation, use your browser's devtools:
+
+| Browser | Tools |
+|---|---|
+| Chrome | Lighthouse, Network, Performance |
+| Edge | Lighthouse, Network, Performance |
+| Firefox | Network, Performance |
+| Safari | Web Inspector's Timelines |
+
+:::caution
+Your site running locally in dev mode behaves differently from your production build. Run performance testing against a preview build, not `dev` mode.
+:::
+
+For backend bottlenecks, instrument slow calls with OpenTelemetry or `Server-Timing` response headers so you can see where request time actually goes.
+
+## Optimize assets
+
+### Images
+
+Use the `@sveltejs/enhanced-img` package to generate modern formats and correctly sized variants automatically. See [Images](/best-practices/images/) for setup and usage.
+
+### Videos
+
+- Compress video with a tool like [Handbrake](https://handbrake.fr/).
+- Convert to web-friendly formats such as `.webm` or `.mp4`.
+- Lazy-load below-the-fold video with `preload="none"`.
+- Strip the audio track from muted videos with [FFmpeg](https://ffmpeg.org/) — a muted `<video>` still downloads its audio unless you remove it.
+
+### Fonts
+
+SvelteKit automatically preloads the `.js` and `.css` files a page needs, but it does not preload fonts by default, since preloading a font family you aren't using wastes bandwidth. Opt in with a `preload` filter in the `handle` hook:
+
+```js
+// src/hooks.server.js
+/** @type {import('@sveltejs/kit').Handle} */
+export function handle({ event, resolve }) {
+	return resolve(event, {
+		preload: ({ type }) => type === 'font'
+	});
+}
+```
+
+Subsetting your fonts to only the characters you use further reduces file size.
+
+## Reduce JavaScript sent to the browser
+
+### Stay current
+
+Upgrade to the latest Svelte version. Svelte 5's compiled output is smaller and faster than earlier versions.
+
+### Audit your dependencies
+
+Run `rollup-plugin-visualizer` against your build to see which packages contribute most to bundle size. You can also build with `minify: false` and inspect the raw output directly.
+
+### Limit third-party scripts
+
+Prefer a server-side analytics integration over a client-side script — Cloudflare, Netlify, and Vercel all offer adapter-compatible options. For scripts you can't avoid, [Partytown's SvelteKit integration](https://partytown.qwik.dev/) runs them in a web worker instead of blocking the main thread.
+
+### Load code on demand
+
+Use a dynamic `import(...)` instead of a static import for code that isn't needed on initial render:
+
+```js
+// src/routes/+page.svelte
+async function showChart() {
+	const { renderChart } = await import('./chart.js');
+	renderChart();
+}
+```
+
+## Speed up navigation
+
+### Preloading
+
+SvelteKit eagerly preloads the code and data for client-side navigations by default, using [link options](/advanced/link-options/) you can tune per link.
+
+### Stream non-essential data
+
+Return a promise (instead of awaiting it) from a load function for data that isn't needed immediately. SvelteKit streams that data in after the initial navigation completes.
+
+### Avoid request waterfalls
+
+A waterfall is a chain of requests where each one waits on the last, and it's one of the biggest self-inflicted performance costs. It happens in the browser — HTML triggers a request for JS, which triggers requests for CSS, images, or fonts — and on the backend, when an API call depends on the result of a previous call.
+
+To avoid waterfalls:
+
+- Let SvelteKit's `modulepreload` tags/headers do their job instead of working around them.
+- Preload fonts manually, since they aren't preloaded by default (see [Fonts](#fonts) above).
+- Avoid SPA-only rendering, which forces the browser to wait for JS before it can request anything else.
+- Fetch backend data inside server load functions rather than client-side, so requests happen close to your database.
+- Run independent queries in parallel instead of sequentially:
+
+```js
+// src/routes/[id]/+page.server.js
+export async function load({ params }) {
+	const [profile, posts] = await Promise.all([
+		getProfile(params.id),
+		getPosts(params.id)
+	]);
+
+	return { profile, posts };
+}
+```
+
+## Choose hosting wisely
+
+Put your frontend in the same data center as your backend to minimize round-trip latency, or deploy to the edge if your users are geographically distributed. Serve images from a CDN, and make sure your host supports HTTP/2 or newer so the browser can load files in parallel over one connection.
+
+## Next steps
+
+- Read [Images](/best-practices/images/) for the full image-optimization workflow.
+- Read [SEO](/best-practices/seo/) — the same Core Web Vitals covered here also affect search ranking.

@@ -1,0 +1,32 @@
+---
+title: Creating a project
+description: Scaffold a new SvelteKit app with the sv CLI, start the dev server, and set up your editor.
+---
+
+Run `npx sv create`, then `npm run dev`, to scaffold a new SvelteKit app, install its dependencies, and start the development server — the fastest way to get a working project on disk.
+
+```bash
+npx sv create my-app
+cd my-app
+npm run dev
+```
+
+The first command scaffolds a new project in the `my-app` directory and asks whether to set up TypeScript and other tooling. Check the CLI reference for the available options and the integrations guide for adding tooling afterward. `npm run dev` then starts the development server at [localhost:5173](http://localhost:5173). If you skipped installing dependencies during setup, install them first.
+
+## How a SvelteKit project works
+
+Two ideas underpin every SvelteKit project:
+
+1. Each route in your app is a Svelte component.
+2. You create routes by adding files to the `src/routes` directory. SvelteKit server-renders each route for a user's first visit; a client-side app then takes over for subsequent navigation.
+
+Edit files in `src/routes` to see how the pieces fit together — the dev server reflects your changes immediately.
+
+## Editor setup
+
+Use [Visual Studio Code](https://code.visualstudio.com/download) with the [Svelte extension](https://marketplace.visualstudio.com/items?itemName=svelte.svelte-vscode) for syntax highlighting and type checking. [Other editors](https://sveltesociety.dev/collection/editor-support-c85c080efc292a34) have community-maintained support too.
+
+## Next steps
+
+- [Project types](/getting-started/project-types/) to see what kinds of applications you can build.
+- [Project structure](/getting-started/project-structure/) to see what `npx sv create` generates.

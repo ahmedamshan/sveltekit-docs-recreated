@@ -1,0 +1,187 @@
+---
+title: Page options
+description: Control prerendering, server-side rendering, client-side rendering, trailing slashes, and adapter config per route in SvelteKit.
+---
+
+By default, SvelteKit renders every component on the server first and sends the result to the client as HTML, then renders it again in the browser to make it interactive — a process called hydration — before a router takes over subsequent navigation. Export a set of page options from `+page.js` or `+page.server.js` to control this per route, or from a shared `+layout.js` or `+layout.server.js` to apply it to a group of routes; export from the root layout to set an option for the whole app. A child layout or page overrides whatever its parent layout set, so you can, for example, prerender your entire app by default and then disable prerendering only for the routes that need to be dynamic.
+
+You can mix these options freely across an app — prerender a marketing page for speed, server-render a dynamic page for SEO and accessibility, and render an admin section on the client only, all in the same project.
+
+## Prerendering routes at build time
+
+Many routes can be represented as a static HTML file generated once, at build time, rather than rendered on every request. Mark a route this way with:
+
+```js
+// +page.js / +page.server.js / +server.js
+export const prerender = true;
+```
+
+Set `export const prerender = true` on your root `+layout.js` or `+layout.server.js` instead to prerender everything by default, then opt individual routes out:
+
+```js
+// +page.js / +page.server.js / +server.js
+export const prerender = false;
+```
+
+A route with `prerender = true` is excluded from the manifest used for dynamic server-side rendering, which keeps your server (or serverless/edge functions) smaller. Sometimes you want a route prerendered but still present in that manifest — for a route like `/blog/[slug]`, say, where you prerender your most popular posts but server-render the long tail. For that case, set `prerender = 'auto'`, which keeps the route eligible for dynamic server-side rendering as well.
+
+If your whole app can be prerendered, use [`adapter-static`](https://svelte.dev/docs/kit/adapter-static) to output files for any static web server.
+
+The prerenderer starts at your app's root and generates a file for every prerenderable page or `+server.js` route it finds, following the `<a>` elements on each page to discover more candidates — so you generally don't need to list pages by hand. When you do need to point the crawler at specific pages, see [entry points](#telling-the-crawler-about-dynamic-routes) below. While prerendering runs, `building` (imported from `$app/environment`) is `true`.
+
+### Server routes inherit prerendering from pages that fetch them
+
+Unlike the other page options, `prerender` also applies to `+server.js` files. Layouts have no effect on them; instead, a `+server.js` route inherits its default from any page that fetches it. For example, given this `+page.js`:
+
+```js
+// +page.js
+export const prerender = true;
+
+/** @type {import('./$types').PageLoad} */
+export async function load({ fetch }) {
+	const res = await fetch('/my-server-route.json');
+	return await res.json();
+}
+```
+
+`src/routes/my-server-route.json/+server.js` is treated as prerenderable too, unless it exports its own `export const prerender = false`.
+
+### When a route can't be prerendered
+
+The rule of thumb: a route is prerenderable only if any two users hitting it directly get the same content from the server. Prerendered content is served to every visitor, so you can still fetch personalized data inside `onMount` on a prerendered page, but expect a worse experience — blank initial content or a loading indicator — while that fetch resolves.
+
+You can still prerender a route that loads data based on its own parameters, such as `src/routes/blog/[slug]/+page.svelte`. You cannot access `url.searchParams` during prerendering — read it only in the browser, inside `onMount`, if you need it. A route with [form actions](/core-concepts/form-actions/) can't be prerendered either, since a server has to be available to handle the `POST` requests those actions receive.
+
+### Avoid route conflicts on the filesystem
+
+Prerendering writes files to disk, so you can't have two endpoints that would need a directory and a file of the same name — `src/routes/foo/+server.js` and `src/routes/foo/bar/+server.js` would both try to create `foo`, one as a file and one as a directory, which is impossible. Give prerendered endpoints a file extension to avoid this: `src/routes/foo.json/+server.js` and `src/routes/foo/bar.json/+server.js` happily produce `foo.json` and `foo/bar.json` side by side. Pages sidestep the problem already, since SvelteKit writes `foo/index.html` rather than `foo`.
+
+### Fix a "not prerendered" error
+
+An error like "The following routes were marked as prerenderable, but were not prerendered" means a route (or, for a page, a parent layout) has `export const prerender = true`, but the prerendering crawler never reached it — and since it can't be server-rendered dynamically either, visitors will hit an error. Fix it one of these ways:
+
+- Make sure SvelteKit can find the route: link to it from [`config.kit.prerender.entries`](https://svelte.dev/docs/kit/configuration#prerender) or from the route's own [`entries`](#telling-the-crawler-about-dynamic-routes) export, especially for a dynamic route (one with `[parameters]`) that the crawler wouldn't otherwise discover — SvelteKit has no way to guess parameter values on its own. A route not marked prerenderable is never crawled, so its own outgoing links aren't discovered either, even if some of those links would themselves be prerenderable.
+- Make sure a link to the route exists on some other prerendered, server-side-rendered page.
+- Change `export const prerender = true` to `export const prerender = 'auto'` — an `'auto'` route can still be rendered dynamically on the server.
+
+## Telling the crawler about dynamic routes
+
+SvelteKit prerenders starting from entry points and crawling outward. By default every non-dynamic route is an entry point. Given these routes:
+
+```sh
+/             # non-dynamic
+/blog         # non-dynamic
+/blog/[slug]  # dynamic, because of `[slug]`
+```
+
+SvelteKit prerenders `/` and `/blog`, then discovers links such as `<a href="/blog/hello-world">` along the way and prerenders those too.
+
+That's usually enough. When a link to a page like `/blog/hello-world` doesn't exist anywhere in your prerendered pages, tell SvelteKit about it directly — either with [`config.kit.prerender.entries`](https://svelte.dev/docs/kit/configuration#prerender), or by exporting an `entries` function from the dynamic route's `+page.js`, `+page.server.js`, or `+server.js`:
+
+```js
+// src/routes/blog/[slug]/+page.server.js
+/** @type {import('./$types').EntryGenerator} */
+export function entries() {
+	return [
+		{ slug: 'hello-world' },
+		{ slug: 'another-blog-post' }
+	];
+}
+
+export const prerender = true;
+```
+
+`entries` can be `async`, so you can pull the list of posts from a CMS or database.
+
+## Controlling server-side rendering
+
+By default, SvelteKit renders a page on the server and hydrates that HTML in the browser — prerendering itself depends on this, since it's how the full page content gets captured. Set `ssr` to `false` to render an empty shell instead and let the client take over entirely:
+
+```js
+// +page.js
+export const ssr = false;
+// If both `ssr` and `csr` are `false`, nothing will be rendered!
+```
+
+This is useful only when a page genuinely can't render on the server — because it depends on a browser-only global like `document`, for instance. In most other situations, avoid it. Setting `export const ssr = false` on the root `+layout.js` turns your entire app into a single-page app; don't do this if you're aiming for a statically generated site instead.
+
+If every page option is a plain boolean or string literal, SvelteKit evaluates it statically. Otherwise it imports your `+page.js` or `+layout.js` on the server, both at build time and (for a non-static app) at runtime, to evaluate the option — so browser-only code must not run at module load time in those files. Put browser-only code in `+page.svelte` or `+layout.svelte` instead.
+
+## Controlling client-side rendering
+
+SvelteKit normally hydrates your server-rendered HTML into an interactive, client-rendered page. Some pages — many blog posts and "about" pages, for instance — don't need any JavaScript at all. Disable client-side rendering for those:
+
+```js
+// +page.js
+export const csr = false;
+// If both `csr` and `ssr` are `false`, nothing will be rendered!
+```
+
+With `csr` disabled, SvelteKit ships no JavaScript to the client: the page must work with HTML and CSS alone, every `<script>` block inside your Svelte components is stripped, a `<form>` can no longer be [progressively enhanced](/core-concepts/form-actions/#progressive-enhancement-with-useenhance), links fall back to full-page browser navigation, and Hot Module Replacement (HMR) stops working. Enable `csr` only during development, to keep HMR, with:
+
+```js
+// +page.js
+import { dev } from '$app/environment';
+
+export const csr = dev;
+```
+
+## Controlling trailing slashes
+
+By default, SvelteKit strips a trailing slash from a URL — visiting `/about/` redirects to `/about`. Change this with `trailingSlash`, set to `'never'` (the default), `'always'`, or `'ignore'`. Export it from a `+layout.js`, `+layout.server.js`, or `+server.js` to apply it to every route beneath it:
+
+```js
+// src/routes/+layout.js
+export const trailingSlash = 'always';
+```
+
+`trailingSlash` also affects [prerendering](#prerendering-routes-at-build-time): with `'always'`, a route like `/about` produces an `about/index.html` file; otherwise it produces `about.html`, matching static web server conventions.
+
+:::caution
+Avoid `'ignore'`. Relative paths resolve differently depending on the trailing slash (`./y` from `/x` is `/y`, but from `/x/` it's `/x/y`), and `/x` and `/x/` count as separate URLs — which search engines penalize.
+:::
+
+## Adapter-specific configuration
+
+[Adapters](https://svelte.dev/docs/kit/adapters) let SvelteKit run on a range of platforms, and most platforms expose extra configuration beyond what SvelteKit needs — on Vercel, for instance, you can choose which parts of your app deploy to the edge versus to serverless functions. Export a `config` object of top-level key-value pairs to set this; the exact shape depends on the adapter you're using, and every adapter should provide a `Config` type you can import for type safety. Check your adapter's own documentation for the options it supports.
+
+```js
+// src/routes/+page.js
+/** @type {import('some-adapter').Config} */
+export const config = {
+	runtime: 'edge'
+};
+```
+
+`config` objects merge at the top level only — not at deeper levels — so a `+page.js` only needs to override the specific values that differ from its `+layout.js`. Given this layout configuration:
+
+```js
+// src/routes/+layout.js
+export const config = {
+	runtime: 'edge',
+	regions: 'all',
+	foo: {
+		bar: true
+	}
+}
+```
+
+and this page configuration:
+
+```js
+// src/routes/+page.js
+export const config = {
+	regions: ['us1', 'us2'],
+	foo: {
+		baz: true
+	}
+}
+```
+
+the page ends up with `{ runtime: 'edge', regions: ['us1', 'us2'], foo: { baz: true } }` — note that `foo` was replaced entirely, not merged key by key.
+
+## Next steps
+
+- [Routing](/core-concepts/routing/) — where `+page.js`, `+layout.js`, and `+server.js` live
+- [Loading data](/core-concepts/loading-data/) — how `ssr` affects when a load function runs
+- [Form actions](/core-concepts/form-actions/) — why a prerendered route can't export actions

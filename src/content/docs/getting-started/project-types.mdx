@@ -1,0 +1,67 @@
+---
+title: Project types
+description: The application types you can build with SvelteKit — from hybrid-rendered sites to static sites, SPAs, mobile apps, and browser extensions.
+---
+
+SvelteKit's rendering is configurable per route, so one project can mix hybrid server rendering, fully static output, and client-only rendering rather than committing to a single approach. The adapter you choose and a small amount of configuration control which type you build — you can change both later without touching your project structure or routing.
+
+## Default rendering
+
+By default, when someone visits your site, SvelteKit server-renders the first route ([SSR](/appendix/glossary/#ssr-server-side-rendering)) and client-renders subsequent navigation ([CSR](/appendix/glossary/#csr-client-side-rendering)). Server-rendering the initial load improves SEO and perceived performance; client-side rendering then updates the page without re-rendering shared components, which is faster and avoids a flash between routes. This hybrid approach is sometimes called a "transitional app."
+
+## Static sites
+
+Prerender your entire site as static files with [`adapter-static`](/build-and-deploy/adapters/), or prerender only some routes and render the rest dynamically with a different adapter. A tool built solely for static site generation might scale prerendering more efficiently across very large sites. To avoid long build times on very large statically generated sites, use Incremental Static Regeneration with `adapter-vercel`. Unlike a dedicated static site generator, SvelteKit lets you mix rendering types across routes in the same project.
+
+## Single-page apps
+
+A single-page app renders exclusively on the client. Build one with SvelteKit the same way you'd build any other project type, pairing it with a SvelteKit backend or a separate one. If your app has no backend, or a separate one, skip the parts of the docs that cover `server` files.
+
+## Multi-page apps
+
+SvelteKit isn't built for traditional multi-page apps, where every navigation triggers a full server round trip. You can still render specific links on the server with `data-sveltekit-reload`, either site-wide via `<body data-sveltekit-reload>` or on individual links. This keeps the client-side router in place. To remove client-side JavaScript from a route entirely, set `csr = false` on it instead; doing so also server-renders its links when clicked.
+
+## Apps with a separate backend
+
+If your backend runs in another language — Go, Java, PHP, Ruby, Rust, or C# — deploy your SvelteKit frontend separately using [an adapter](/build-and-deploy/adapters/) for Node or a serverless platform. Alternatively, deploy SvelteKit as a single-page app served by your backend, though single-page apps have worse SEO and performance than server-rendered ones. Either way, skip the parts of the docs that cover `server` files, and see the [FAQ on calling a separate backend](/appendix/faq/) for more on wiring the two together.
+
+## Serverless apps
+
+SvelteKit runs on serverless platforms with little setup. The default zero-config adapter detects and configures several supported platforms automatically; use a platform-specific adapter for Vercel, Netlify, or Cloudflare when you need platform-specific options, or a community adapter for other environments. Some adapters, including Vercel's and Netlify's, offer an edge option that runs your app closer to the user for lower latency.
+
+## Apps on your own server
+
+Deploy to your own server or VPS with [`adapter-node`](/build-and-deploy/adapters/).
+
+## Containerized apps
+
+Run a SvelteKit app inside a container, such as Docker or LXC, using `adapter-node`.
+
+## Libraries
+
+Package a library for other Svelte apps to consume with the `@sveltejs/package` add-on: choose the library option when you run `npx sv create`.
+
+## Offline apps
+
+SvelteKit fully supports [service workers](/advanced/service-workers/), so you can build offline apps and progressive web apps.
+
+## Mobile apps
+
+Turn a SvelteKit single-page app into a mobile app with Tauri or Capacitor. Both offer plugins for camera access, geolocation, and push notifications. Each works by starting a local web server and serving your app like a static host on the device. Capacitor's local server currently uses HTTP/1 and limits concurrent connections, so set `bundleStrategy: 'single'` to reduce the number of requests your app makes.
+
+## Desktop apps
+
+Turn a SvelteKit single-page app into a desktop app with Tauri, Wails, or Electron.
+
+## Browser extensions
+
+Build browser extensions with `adapter-static` or a community adapter built for extensions.
+
+## Embedded devices
+
+Svelte's efficient rendering runs on low-power devices. Because microcontrollers and TVs often limit concurrent connections, set `bundleStrategy: 'single'` to reduce the number of requests your app makes.
+
+## Next steps
+
+- [Creating a project](/getting-started/creating-a-project/) to scaffold your app.
+- [Project structure](/getting-started/project-structure/) to see how files map to routes regardless of project type.

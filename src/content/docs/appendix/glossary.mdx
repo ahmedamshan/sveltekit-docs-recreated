@@ -1,0 +1,72 @@
+---
+title: Glossary
+description: Definitions of rendering terms used throughout the SvelteKit docs, from CSR and SSR to prerendering and hybrid apps.
+---
+
+SvelteKit's rendering engine is highly configurable, and the docs use a specific vocabulary to describe it. This page defines each term; the pages that link here show how to configure the corresponding option.
+
+## CSR (client-side rendering)
+
+Client-side rendering (CSR) generates the page's contents in the browser using JavaScript.
+
+SvelteKit uses CSR by default. Turn it off with the `csr = false` [page option](/core-concepts/page-options/).
+
+## Edge
+
+Edge rendering runs your application in a content delivery network (CDN) positioned close to the user, shortening the distance a request and response travel and reducing latency.
+
+## Hybrid app
+
+SvelteKit renders a hybrid app by default: it loads the initial HTML from the server ([SSR](#ssr-server-side-rendering)), then updates the page on subsequent navigations with [CSR](#csr-client-side-rendering).
+
+## Hydration
+
+A Svelte component holds state and updates the DOM as that state changes. When SvelteKit fetches data during SSR, it stores that data by default and sends it to the client alongside the server-rendered HTML. The client then initializes each component with that data instead of calling the same API endpoints again. Svelte checks that the DOM matches the expected state and attaches event listeners — this process is hydration. Once hydrated, a component reacts to prop changes exactly like a component created fresh on the client.
+
+SvelteKit hydrates pages by default. Turn it off with the `csr = false` [page option](/core-concepts/page-options/).
+
+## ISR (incremental static regeneration)
+
+Incremental static regeneration (ISR) generates static pages as visitors request them, without a full redeploy. It can reduce build times relative to [SSG](#ssg-static-site-generation) on sites with a large number of pages. See [ISR support in the Vercel adapter](https://svelte.dev/docs/kit/adapter-vercel#Incremental-Static-Regeneration).
+
+## MPA (multi-page app)
+
+A multi-page app (MPA) renders each page view on the server — commonly in a language other than JavaScript — and sends a full HTML document for every navigation.
+
+## Prerendering
+
+Prerendering computes a page's contents at build time and saves the result as static HTML. It has the performance benefits of server rendering without recomputing the page per visitor, so it scales to more traffic at close to zero added cost. The tradeoff: the build itself takes longer, and content only updates when you build and deploy a new version.
+
+A page qualifies for prerendering only if every visitor gets the same content directly from the server, and the page contains no [form actions](/core-concepts/form-actions/). You can still prerender pages whose content depends on route parameters, as long as all visitors to a given parameter combination see the same result. Prerendering every page on a site is also called [static site generation](#ssg-static-site-generation).
+
+Prerendered pages aren't limited to static content — you can personalize them by fetching and rendering user-specific data on the client, accepting the same tradeoffs as [SSR](#ssr-server-side-rendering) for that part of the page.
+
+Control prerendering with the `prerender` [page option](/core-concepts/page-options/) or the `prerender` config in [`svelte.config.js`](/build-and-deploy/building-your-app/).
+
+## PWA (progressive web app)
+
+A progressive web app (PWA) uses standard web APIs and technologies but behaves like a native app. Browsers let users [install a PWA](https://web.dev/learn/pwa/installation) as a shortcut on their launcher, home screen, or start menu. Most PWAs use [service workers](/advanced/service-workers/) to add offline support.
+
+## Routing
+
+When you navigate — by clicking a link or using the browser's back and forward buttons — SvelteKit intercepts the navigation instead of letting the browser request the destination page from the server. It then renders the new route's component on the client, which might call whatever API endpoints it needs. This client-side update in response to a navigation attempt is client-side routing.
+
+SvelteKit uses client-side routing by default. Skip it for a specific link with `data-sveltekit-reload`, documented under [link options](/advanced/link-options/).
+
+## SPA (single-page app)
+
+A single-page app (SPA) serves one HTML file for every request — an empty shell — and does all rendering on the client based on the requested URL. Navigation happens entirely client-side, updating per-page content while shared layout elements stay in place. This differs from a [hybrid app](#hybrid-app), which sends real HTML on the first request: an SPA's empty-shell approach costs two network round trips before rendering can start, which hurts both performance and SEO. Reach for SPA mode only in narrow cases, such as an app wrapped in a native mobile shell.
+
+Build an SPA in SvelteKit with [`adapter-static`](/build-and-deploy/adapters/).
+
+## SSG (static site generation)
+
+Static site generation (SSG) means every page on a site is prerendered. A fully prerendered site needs no server for SSR, so it can be served entirely from a CDN — a delivery model often called JAMstack, known for strong "time to first byte" performance.
+
+Generate a static site with [`adapter-static`](/build-and-deploy/adapters/), or configure every page to be [prerendered](#prerendering) with the `prerender` [page option](/core-concepts/page-options/) or the `prerender` config in [`svelte.config.js`](/build-and-deploy/building-your-app/).
+
+## SSR (server-side rendering)
+
+Server-side rendering (SSR) generates the page's contents on the server before sending them to the browser. Returning content via SSR or prerendering is generally best for performance and SEO — it avoids the extra round trips an SPA requires, and keeps your app usable when JavaScript fails or is disabled, which [happens more often than you'd expect](https://kryogenix.org/code/browser/everyonehasjs.html). Some search engines can index client-rendered content, but it typically takes longer to get indexed than server-rendered content does.
+
+SvelteKit renders pages on the server by default. Turn it off with the `ssr` [page option](/core-concepts/page-options/).

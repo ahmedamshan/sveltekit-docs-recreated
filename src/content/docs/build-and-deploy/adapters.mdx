@@ -1,0 +1,42 @@
+---
+title: Adapters
+description: What a SvelteKit adapter does, how to configure one in svelte.config.js, and how to read platform-specific request context.
+---
+
+SvelteKit's build output isn't tied to any host. An adapter is a small plugin that takes that build and converts it into the format a specific deployment target expects, so you need to pick one before you deploy.
+
+Official adapters cover [Node servers](/build-and-deploy/node-servers/), [static site generation](/build-and-deploy/static-site-generation/), Cloudflare, Netlify, and Vercel. Community-provided adapters cover other platforms — see the [SvelteKit adapters list](https://svelte.dev/packages#sveltekit-adapters) in the packages directory.
+
+:::tip
+If you haven't settled on a platform yet, start with [zero-config deployments](/build-and-deploy/zero-config-deployments/) — it detects supported hosts and installs the matching adapter automatically. Install a specific adapter yourself only once you need platform options it doesn't expose.
+:::
+
+## Configure an adapter
+
+Set your adapter in `svelte.config.js`. The adapter runs during the build and determines how it converts the output for the target platform:
+
+```js
+// svelte.config.js
+import adapter from 'svelte-adapter-foo';
+
+/** @type {import('@sveltejs/kit').Config} */
+const config = {
+	kit: {
+		adapter: adapter({
+			// adapter options go here
+		})
+	}
+};
+
+export default config;
+```
+
+## Access platform-specific context
+
+Some adapters expose extra information about the incoming request. Cloudflare's adapters, for example, can access an `env` object containing KV namespaces. Where an adapter supports this, it reaches your code through the `platform` property on the `RequestEvent` object used in [hooks](/advanced/hooks/) and `+server.js` endpoints — consult the adapter's own documentation for what it provides.
+
+## Next steps
+
+- [Zero-config deployments](/build-and-deploy/zero-config-deployments/) — let SvelteKit pick the right adapter for supported hosts.
+- [Node servers](/build-and-deploy/node-servers/) — deploy as a standalone Node process.
+- [Static site generation](/build-and-deploy/static-site-generation/) — prerender your whole site as static files.

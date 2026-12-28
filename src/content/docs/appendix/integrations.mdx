@@ -1,0 +1,84 @@
+---
+title: Integrations
+description: How to add tooling, packages, and preprocessors to a SvelteKit project, from the sv add CLI to custom Vite plugins.
+---
+
+SvelteKit projects run on Vite, so most of the tooling you'd expect from a Vite project — plugins, preprocessors, curated packages — works the same way here. This page covers the common entry points.
+
+## Add common tooling with sv add
+
+Run [`npx sv add`](https://svelte.dev/docs/cli/sv-add) to set up any of the following with a single command:
+
+- prettier (formatting)
+- eslint (linting)
+- vitest (unit testing)
+- playwright (e2e testing)
+- better-auth (auth)
+- tailwind (CSS)
+- drizzle (database)
+- paraglide (i18n)
+- mdsvex (markdown)
+- storybook (frontend workshop)
+- adapters (hosting)
+- mcp (LLM tooling)
+
+```bash
+npx sv add tailwind
+```
+
+## Find curated packages
+
+Check [the packages page](https://svelte.dev/packages) for a curated set of high-quality Svelte packages, and [sveltesociety.dev](https://sveltesociety.dev/) for additional libraries, templates, and resources contributed by the community.
+
+## Use Vite plugins
+
+Because SvelteKit projects build on Vite, any compatible Vite plugin works in your project too. Browse available plugins at [`vitejs/awesome-vite`](https://github.com/vitejs/awesome-vite?tab=readme-ov-file#plugins).
+
+## Preprocess with vitePreprocess
+
+[`vitePreprocess`](https://github.com/sveltejs/vite-plugin-svelte/blob/main/docs/preprocess.md) preprocesses the `<style>` and the `<script>` block in `.svelte` files. Add it to `svelte.config.js`:
+
+```js
+// svelte.config.js
+import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
+
+/** @type {import('@sveltejs/kit').Config} */
+const config = {
+	preprocess: [
+		vitePreprocess({
+			style: true,      // default value
+			script: false     // default value
+		})
+	]
+};
+
+export default config;
+```
+
+### Preprocess styles
+
+Set `style: true` to enable CSS preprocessors in `<style>` tags: PostCSS, SCSS, Less, Stylus, and SugarSS.
+
+### Preprocess scripts
+
+Set `script: true` to preprocess the `<script>` block if your project predates Svelte 5, or if you rely on advanced TypeScript features that emit code — check the [`vitePreprocess` documentation](https://github.com/sveltejs/vite-plugin-svelte/blob/main/docs/preprocess.md) for which features qualify.
+
+:::note
+Svelte 5 supports TypeScript natively. If you're on Svelte 5 and don't need code-emitting TypeScript features, you likely don't need `script: true` at all.
+:::
+
+## Use an alternative preprocessor: svelte-preprocess
+
+`svelte-preprocess` adds support that `vitePreprocess` doesn't cover, including Pug, Babel, and global styles. `vitePreprocess` is faster and needs less configuration, so it's the default choice — reach for `svelte-preprocess` only when you need one of its extras. CoffeeScript isn't [supported](https://github.com/sveltejs/kit/issues/2920#issuecomment-996469815) by SvelteKit either way.
+
+Install it and add it to `svelte.config.js`:
+
+```bash
+npm i -D svelte-preprocess
+```
+
+Then follow the [setup guide](https://github.com/sveltejs/svelte-preprocess/blob/main/docs/usage.md#with-svelte-config) to wire it into your config. You'll typically also need to [install the library for the language you're preprocessing](https://github.com/sveltejs/svelte-preprocess/blob/main/docs/getting-started.md), such as `npm i -D sass` or `npm i -D less`.
+
+## Next steps
+
+See the [FAQ](/appendix/faq/) for answers to specific "how do I do X" integration questions.

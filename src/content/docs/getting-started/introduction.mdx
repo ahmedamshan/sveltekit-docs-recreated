@@ -1,0 +1,36 @@
+---
+title: Introduction
+description: What SvelteKit is, how it relates to Svelte, and the routing, rendering, and tooling it adds on top of it.
+---
+
+SvelteKit is a framework for building web applications with Svelte. It adds routing, server-side rendering, and build tooling, so you write components instead of assembling that infrastructure yourself. If you know Next.js, SvelteKit fills the same role for Svelte that Next fills for React; if you know Nuxt, the comparison holds for Vue.
+
+## What Svelte provides
+
+Svelte is a way of writing user interface components — a navigation bar, a comment section, a contact form — that render in the browser. The Svelte compiler converts your components into the JavaScript that renders a route's HTML and the CSS that styles it. You don't need to know Svelte to follow the rest of this guide, but it helps. Start with [the Svelte tutorial](https://svelte.dev/tutorial) if you haven't used it before.
+
+## What SvelteKit adds
+
+Svelte renders components. You can compose components into a full page, but a page by itself isn't an application: you still need a router, a way to render content on the server, and a build step that ships only the code each route needs.
+
+SvelteKit provides all of this:
+
+- A [router](/appendix/glossary/#routing) that updates the UI when someone clicks a link, without a full-page reload.
+- [Build optimizations](https://vitejs.dev/guide/features.html#build-optimizations) that load only the code a route requires.
+- [Configurable rendering](/core-concepts/page-options/): render a route on the server, in the browser, or at build time through prerendering.
+- [Offline support](/advanced/service-workers/) through service workers.
+- [Preloading](/advanced/link-options/) so routes are fetched before a user navigates to them.
+- [Image optimization](/best-practices/images/).
+
+## How edits reach the browser
+
+SvelteKit runs on [Vite](https://vitejs.dev/) with a [Svelte plugin](https://github.com/sveltejs/vite-plugin-svelte) that applies Hot Module Replacement (HMR). When you edit a component, the running app updates in the browser immediately, without a full reload and without losing its current state.
+
+:::tip
+New to Svelte or SvelteKit? Start with the [interactive tutorial](https://svelte.dev/tutorial/kit). If you get stuck, ask in the [Discord chatroom](https://svelte.dev/chat).
+:::
+
+## Next steps
+
+- [Creating a project](/getting-started/creating-a-project/) to scaffold a new SvelteKit app.
+- [Project types](/getting-started/project-types/) to see the kinds of applications you can build with SvelteKit.

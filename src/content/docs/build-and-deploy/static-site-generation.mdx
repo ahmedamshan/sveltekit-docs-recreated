@@ -1,0 +1,178 @@
+---
+title: Static site generation
+description: Configure @sveltejs/adapter-static to prerender your whole SvelteKit site as static files, including SPA fallback and GitHub Pages.
+---
+
+Use [`adapter-static`](https://github.com/sveltejs/kit/tree/main/packages/adapter-static) to prerender your entire site as static files, so you can host it anywhere that serves plain HTML, CSS, and JS. To prerender only some routes and server-render the rest, use a different adapter together with [prerendering routes at build time](/core-concepts/page-options/#prerendering-routes-at-build-time) instead.
+
+## Install and configure
+
+Install with `npm i -D @sveltejs/adapter-static`, then add the adapter to `svelte.config.js`:
+
+```js
+// svelte.config.js
+import adapter from '@sveltejs/adapter-static';
+
+/** @type {import('@sveltejs/kit').Config} */
+const config = {
+	kit: {
+		adapter: adapter({
+			// default options are shown. On some platforms
+			// these options are set automatically — see below
+			pages: 'build',
+			assets: 'build',
+			fallback: undefined,
+			precompress: false,
+			strict: true
+		})
+	}
+};
+
+export default config;
+```
+
+Then add the [`prerender` option](/core-concepts/page-options/#prerendering-routes-at-build-time) to your root layout so SvelteKit prerenders every route:
+
+```js
+// src/routes/+layout.js
+// If you're using a fallback (that is, SPA mode) you don't need to prerender all
+// pages by setting this here, but should prerender as many as possible to
+// avoid large performance and SEO impacts
+export const prerender = true;
+```
+
+:::caution
+Set [`trailingSlash: 'always'`](/core-concepts/page-options/#controlling-trailing-slashes) in your root layout if your host doesn't rewrite a request for `/a` to `/a.html` — otherwise it needs to find `/a/index.html` instead. Also make sure [`ssr`](/core-concepts/page-options/#controlling-server-side-rendering) isn't disabled anywhere prerendering runs; with `ssr` off, prerendering saves an empty shell page instead of the fully rendered content.
+:::
+
+## Use zero-config platforms
+
+Some platforms need no adapter options at all — currently [Vercel](https://vercel.com). On these, omit the options object so `adapter-static` can apply the optimal configuration itself:
+
+```js
+// svelte.config.js
+import adapter from '@sveltejs/adapter-static';
+
+/** @type {import('@sveltejs/kit').Config} */
+const config = {
+	kit: {
+		adapter: adapter()
+	}
+};
+
+export default config;
+```
+
+## Configuration options
+
+### `pages`
+
+The directory prerendered pages are written to. Defaults to `build`.
+
+### `assets`
+
+The directory static assets are written to — the contents of `static`, plus the client-side JS and CSS SvelteKit generates. This is ordinarily the same as `pages`, and defaults to whatever `pages` is set to; set it separately only if you need pages and assets to land in different locations.
+
+### `fallback`
+
+A fallback page carries a real performance and SEO cost, so use it only when you have to — wrapping the site in a mobile app shell, for instance — and prerender as much as you can regardless. Set `fallback` to build a [single page app](https://svelte.dev/docs/kit/single-page-apps) instead: it names the entry-point page SvelteKit generates for any URL that wasn't prerendered, commonly `200.html` (the exact name varies by host). Avoid `index.html`, which would conflict with a prerendered homepage.
+
+### `precompress`
+
+Precompresses files with brotli and gzip when `true`, generating `.br` and `.gz` files alongside the originals. Defaults to `false`.
+
+### `strict`
+
+By default, `adapter-static` fails the build unless every page and endpoint in your app was prerendered, or you've set `fallback`. This catches routes that would otherwise go missing from the final output. If some routes are conditional by design and you're confident that's fine, set `strict: false` to skip the check.
+
+## Deploy to GitHub Pages
+
+If your repository name isn't `your-username.github.io`, set [`config.kit.paths.base`](https://svelte.dev/docs/kit/configuration#paths) to match it — GitHub serves the site from `https://your-username.github.io/your-repo-name` rather than the domain root. Generate a fallback `404.html` too, to replace GitHub's default error page:
+
+```js
+// svelte.config.js
+import adapter from '@sveltejs/adapter-static';
+
+/** @type {import('@sveltejs/kit').Config} */
+const config = {
+	kit: {
+		adapter: adapter({
+			fallback: '404.html'
+		}),
+		paths: {
+			base: process.argv.includes('dev') ? '' : process.env.BASE_PATH
+		}
+	}
+};
+
+export default config;
+```
+
+Deploy automatically on every push with a GitHub Actions workflow:
+
+```yaml
+# .github/workflows/deploy.yml
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: 'main'
+
+jobs:
+  build_site:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # If you're using pnpm, add this step then change the commands and cache key below to use `pnpm`
+      # - name: Install pnpm
+      #   uses: pnpm/action-setup@v6
+      #   with:
+      #     version: 8
+
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm i
+
+      - name: build
+        env:
+          BASE_PATH: '/${{ github.event.repository.name }}'
+        run: |
+          npm run build
+
+      - name: Upload Artifacts
+        uses: actions/upload-pages-artifact@v5
+        with:
+          # this should match the `pages` option in your adapter-static options
+          path: 'build/'
+
+  deploy:
+    needs: build_site
+    runs-on: ubuntu-latest
+
+    permissions:
+      pages: write
+      id-token: write
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v5
+```
+
+If you deploy some other way — pushing the built site to its own repository, for example — add an empty `.nojekyll` file to your `static` directory so GitHub Pages doesn't run it through Jekyll first.
+
+## Next steps
+
+- [Node servers](/build-and-deploy/node-servers/) — server-render your app instead of prerendering it.
+- [Zero-config deployments](/build-and-deploy/zero-config-deployments/) — let SvelteKit detect a supported static host for you.

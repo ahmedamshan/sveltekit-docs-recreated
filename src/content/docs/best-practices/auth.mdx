@@ -1,0 +1,46 @@
+---
+title: Authentication and authorization
+description: Understand authentication vs. authorization in SvelteKit, choose between sessions and tokens, and wire credential checks into a server hook.
+---
+
+Auth is shorthand for two related but distinct concerns: **authentication**, verifying that a user is who they say they are, and **authorization**, determining what that user is allowed to do. SvelteKit doesn't ship a built-in auth solution, but its server hooks and `locals` object give you the integration points you need to add one.
+
+## Choose between sessions and tokens
+
+Once a user provides credentials, such as a username and password, you want them to keep using your app without re-authenticating on every request. Two common approaches handle this: session identifiers and signed tokens such as JSON Web Tokens (JWTs).
+
+- **Session IDs** are stored in a database. You can revoke a session immediately by deleting its row, but every request costs a database lookup.
+- **Tokens** like JWTs are typically not checked against a datastore. This reduces latency and database load, but it also means you can't revoke a token before it expires.
+
+:::caution
+A JWT can't be revoked early because it isn't checked against a datastore on each request. If you need to end a session immediately, such as on logout across devices or a compromised account, use session IDs instead.
+:::
+
+## Check credentials in a server hook
+
+Check auth cookies inside a server hook, and store the resolved user on `event.locals` so every load function and endpoint downstream can read it without repeating the lookup.
+
+```js
+// src/hooks.server.js
+/** @type {import('@sveltejs/kit').Handle} */
+export async function handle({ event, resolve }) {
+	const sessionId = event.cookies.get('session_id');
+	event.locals.user = sessionId ? await getUserForSession(sessionId) : null;
+
+	return resolve(event);
+}
+```
+
+A load function can then read `locals.user` to gate a route, and a form action can read it to authorize a mutation.
+
+## Use an auth library instead of building your own
+
+You rarely need to build session handling and credential storage from scratch.
+
+- The Svelte CLI can add [Better Auth](https://www.better-auth.com/) to a new or existing project for you.
+- If you want to implement your own system, the [Lucia auth guide](https://lucia-auth.com/) walks through session-based auth with SvelteKit examples.
+
+## Next steps
+
+- Read [Hooks](/advanced/hooks/) for the full `handle` hook API.
+- See [SEO](/best-practices/seo/) for why a consistent page title still matters for search engines, even on pages that require authentication.

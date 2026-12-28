@@ -1,0 +1,187 @@
+---
+title: Migrating to SvelteKit v2
+description: The breaking changes to check when upgrading a SvelteKit 1 project to SvelteKit 2, grouped by area with before-and-after code.
+---
+
+Upgrading from SvelteKit 1 to SvelteKit 2 is mostly mechanical — this page lists every breaking change so you can check your codebase against each one.
+
+## Before you start
+
+Upgrade to the latest SvelteKit 1.x release first, so you get targeted deprecation warnings for the patterns that changed. Also [update to Svelte 4](https://svelte.dev/docs/svelte/v4-migration-guide) beforehand: later SvelteKit 1.x releases support Svelte 4, and SvelteKit 2.0 requires it.
+
+:::tip
+Run `npx sv migrate sveltekit-2` to apply many of the changes below automatically.
+:::
+
+:::caution
+The sections below are breaking changes. Check each one against your codebase — don't assume automated migration covers everything.
+:::
+
+## Errors, redirects, and cookies
+
+### error() and redirect() are no longer thrown by you
+
+Previously you had to `throw` the values returned by `error(...)` and `redirect(...)` yourself. In SvelteKit 2, calling the function is enough — don't wrap it in `throw`.
+
+```diff
+ import { error } from '@sveltejs/kit';
+
+ // ...
+-throw error(500, 'something went wrong');
++error(500, 'something went wrong');
+```
+
+`npx sv migrate sveltekit-2` applies this change automatically. If you throw an error or redirect inside a `try {...}` block (avoid doing this), distinguish them from unexpected errors with [`isHttpError`](https://svelte.dev/docs/kit/@sveltejs-kit#isHttpError) and [`isRedirect`](https://svelte.dev/docs/kit/@sveltejs-kit#isRedirect), both imported from `@sveltejs/kit`.
+
+### Cookies require an explicit path
+
+When a `Set-Cookie` header omits `path`, browsers [set the cookie's path](https://www.rfc-editor.org/rfc/rfc6265#section-5.1.4) to the parent of the current resource — rarely what you want, and a frequent source of bugs where a cookie silently doesn't apply where you expected.
+
+SvelteKit 2 requires a `path` on every call to `cookies.set(...)`, `cookies.delete(...)`, and `cookies.serialize(...)`. Use `path: '/'` for a site-wide cookie, or set a relative path — `''` means "the current path", `'.'` means "the current directory".
+
+```diff
+ /** @type {import('./$types').PageServerLoad} */
+ export function load({ cookies }) {
+-	cookies.set(name, value);
++	cookies.set(name, value, { path: '/' });
+ 	return { response };
+ }
+```
+
+`npx sv migrate sveltekit-2` adds comments flagging the call sites that need a `path`.
+
+### handleError reports a status and a message
+
+SvelteKit 1 handled errors inconsistently: some triggered the `handleError` hook without an obvious way to tell a 404 from a 500 (short of checking whether `event.route.id` was `null`), while others — like a 405 from a `POST` to a page with no matching action — skipped `handleError` even though they should have run it. In the latter case, the resulting `$page.error` could fall outside the [`App.Error`](https://svelte.dev/docs/kit/types#Error) type if you'd declared one.
+
+SvelteKit 2 calls `handleError` with two new properties: `status` and `message`. For errors thrown from your own code (or library code it calls), `status` is `500` and `message` is `Internal Error`. `error.message` might contain details you don't want to expose to users; `message` is always safe to show.
+
+## Data loading, navigation, and prerendering
+
+### Top-level promises are no longer awaited
+
+In SvelteKit 1, a `load` function's top-level return properties were awaited automatically if they were promises. [Streaming](https://svelte.dev/blog/streaming-snapshots-sveltekit) made that inconsistent, since it forced you to nest streamed data one level deep to opt out.
+
+SvelteKit 2 no longer treats top-level promises differently — await explicitly to get the old blocking behavior, and use `Promise.all` to avoid a request waterfall when there's more than one:
+
+```diff
+ /** @type {import('./$types').PageServerLoad} */
+-export function load({ fetch }) {
+-	const response = fetch(url).then((r) => r.json());
++export async function load({ fetch }) {
++	const response = await fetch(url).then((r) => r.json());
+ 	return { response };
+ }
+```
+
+```diff
+ /** @type {import('./$types').PageServerLoad} */
+-export function load({ fetch }) {
+-	const a = fetch(url1).then((r) => r.json());
+-	const b = fetch(url2).then((r) => r.json());
++export async function load({ fetch }) {
++	const [a, b] = await Promise.all([
++		fetch(url1).then((r) => r.json()),
++		fetch(url2).then((r) => r.json())
++	]);
+ 	return { a, b };
+ }
+```
+
+### goto() no longer accepts external URLs
+
+Use `window.location.href = url` to navigate to an external URL instead. The `state` argument now determines `$page.state` directly and must match the `App.PageState` interface, if you've declared one — see [shallow routing](/core-concepts/state-management/) for details.
+
+### Paths are relative by default
+
+In SvelteKit 1, `%sveltekit.assets%` in `app.html` was replaced with a relative path during SSR by default, unless [`paths.relative`](https://svelte.dev/docs/kit/configuration#paths) was explicitly set to `false`. `base` and `assets` imported from `$app/paths` behaved the opposite way — relative only when `paths.relative` was explicitly `true`. That inconsistency is gone in SvelteKit 2: paths are either always relative or always absolute, based on a single `paths.relative` value, which defaults to `true`. That default makes apps more portable — for example when the app is served from an unexpected base path, as on the [Internet Archive](https://archive.org/), or when the base is unknown at build time, as on [IPFS](https://ipfs.tech/).
+
+### Server fetches are no longer trackable
+
+SvelteKit 1 could track URLs requested by server-side `fetch` calls in order to rerun `load` functions when they changed. This risked leaking private URLs, so it lived behind the `dangerZone.trackServerFetches` setting — which SvelteKit 2 removes entirely.
+
+### preloadCode arguments must include the base path
+
+[`preloadCode`](https://svelte.dev/docs/kit/$app-navigation#preloadCode) and [`preloadData`](https://svelte.dev/docs/kit/$app-navigation#preloadData) both preload the code and data for a given path. In SvelteKit 1, `preloadData` required the path to be prefixed with `base` (when set) but `preloadCode` didn't — an inconsistency SvelteKit 2 fixes by requiring the `base` prefix in both cases. `preloadCode` also now takes a single path argument instead of accepting multiple.
+
+### resolveRoute replaces resolvePath
+
+SvelteKit 1's `resolvePath` turned a route ID (`/blog/[slug]`) and its parameters (`{ slug: 'hello' }`) into a pathname, but the result never included `base`, which limited its usefulness on apps that set one. SvelteKit 2 replaces it with `resolveRoute`, imported from `$app/paths`, which factors `base` in automatically:
+
+```diff
+-import { resolvePath } from '@sveltejs/kit';
+-import { base } from '$app/paths';
++import { resolveRoute } from '$app/paths';
+
+-const path = base + resolvePath('/blog/[slug]', { slug });
++const path = resolveRoute('/blog/[slug]', { slug });
+```
+
+`npx sv migrate sveltekit-2` renames the call for you; if you were manually prepending `base` afterward, remove that yourself.
+
+### Dynamic environment variables are unavailable during prerendering
+
+`$env/dynamic/public` and `$env/dynamic/private` expose runtime environment variables, unlike the build-time variables from `$env/static/public` and `$env/static/private`. During prerendering in SvelteKit 1, runtime and build-time values were effectively the same thing — so a prerendered page reading a "dynamic" variable was really baking in a build-time value, incorrectly. Worse, `$env/dynamic/public` could end up populated with that stale value in the browser if a user landed on a prerendered page before navigating elsewhere.
+
+SvelteKit 2 disallows reading dynamic environment variables during prerendering — use the static modules for anything read at build time. When a user lands on a prerendered page, SvelteKit fetches current values for `$env/dynamic/public` from the server (by default via a module called `/_app/env.js`) instead of reading stale server-rendered values.
+
+## Forms
+
+### form and data are removed from use:enhance callbacks
+
+The callback you pass to [`use:enhance`](/core-concepts/form-actions/) receives an object with several useful properties. SvelteKit 1 included `form` and `data` among them, both deprecated in favor of `formElement` and `formData`. SvelteKit 2 removes `form` and `data` entirely — use `formElement` and `formData` instead.
+
+### Forms with file inputs require multipart/form-data
+
+A form containing `<input type="file">` needs `enctype="multipart/form-data"` — without it, a non-JS submission silently drops the file. SvelteKit 2 throws an error if a `use:enhance` submission hits a form like this, so you catch the problem instead of shipping a form that breaks without JavaScript.
+
+## Dependencies and tooling
+
+### Updated dependency requirements
+
+SvelteKit 2 requires Node 18.13 or higher, plus these minimum versions:
+
+- `svelte@4`
+- `vite@5`
+- `typescript@5`
+- `@sveltejs/vite-plugin-svelte@3` (now a peer dependency instead of a direct one)
+- `@sveltejs/adapter-cloudflare@3` (if you use it)
+- `@sveltejs/adapter-cloudflare-workers@2`
+- `@sveltejs/adapter-netlify@3`
+- `@sveltejs/adapter-node@2`
+- `@sveltejs/adapter-static@3`
+- `@sveltejs/adapter-vercel@4`
+
+`npx sv migrate sveltekit-2` updates `package.json` for you.
+
+### Generated tsconfig.json is stricter
+
+SvelteKit 1's generated `tsconfig.json` tried to stay valid even when your own `tsconfig.json` set `paths` or `baseUrl`. SvelteKit 2 warns instead when it sees either option — use [the `alias` config](https://svelte.dev/docs/kit/configuration#alias) in `svelte.config.js`, which generates the equivalent path aliases and keeps your bundler's aliases in sync too.
+
+As part of the TypeScript upgrade, the generated config now sets `"moduleResolution": "bundler"` (the TypeScript team's recommendation, since it correctly resolves types from packages that declare an `exports` map) and `verbatimModuleSyntax`, which replaces the older `importsNotUsedAsValues` and `preserveValueImports` flags. Remove those two flags from your own `tsconfig.json` if you have them — `npx sv migrate sveltekit-2` does this for you.
+
+### getRequest no longer throws immediately
+
+`@sveltejs/kit/node` exports helpers for Node environments, including `getRequest`, which converts a Node [`ClientRequest`](https://nodejs.org/api/http.html#class-httpclientrequest) into a standard [`Request`](https://developer.mozilla.org/en-US/docs/Web/API/Request). In SvelteKit 1, `getRequest` could throw as soon as the `Content-Length` header exceeded your configured limit. SvelteKit 2 delays that error until the request body is actually read, which gives better diagnostics and simpler calling code.
+
+### vitePreprocess moves to @sveltejs/vite-plugin-svelte
+
+`@sveltejs/vite-plugin-svelte` is now a peer dependency, so SvelteKit 2 no longer re-exports `vitePreprocess` from `@sveltejs/kit/vite`. Import it directly from `@sveltejs/vite-plugin-svelte` instead — see [Integrations](/appendix/integrations/#preprocess-with-vitepreprocess).
+
+## Later deprecation: $app/stores (SvelteKit 2.12+)
+
+SvelteKit 2.12 introduced [`$app/state`](https://svelte.dev/docs/kit/$app-state), built on the [Svelte 5 runes API](https://svelte.dev/docs/svelte/what-are-runes). It provides everything `$app/stores` does, with finer-grained reactivity — updating `page.state` no longer invalidates `page.data`, and vice versa.
+
+`$app/stores` is deprecated as of 2.12 and will be removed in SvelteKit 3. If you haven't already, [upgrade to Svelte 5](https://svelte.dev/docs/svelte/v5-migration-guide) and migrate away from it. Most call sites just need the import swapped and the `$` prefix dropped:
+
+```diff
+ <script>
+-	import { page } from '$app/stores';
++	import { page } from '$app/state';
+ </script>
+
+-{$page.data}
++{page.data}
+```
+
+Run `npx sv migrate app-state` to migrate most `$app/stores` usage inside `.svelte` components automatically.

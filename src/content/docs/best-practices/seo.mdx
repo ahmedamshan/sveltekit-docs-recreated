@@ -1,0 +1,133 @@
+---
+title: SEO
+description: What SvelteKit optimizes for search engines by default, and how to add per-route titles, meta descriptions, a sitemap, and AMP support.
+---
+
+The single biggest factor in search ranking is still high-quality content that other sites link to — no framework changes that fact. What SvelteKit controls is the technical layer underneath: whether search engines can crawl and index your content efficiently, and whether your pages are fast enough to rank well. This page covers what you get by default and what you need to configure yourself.
+
+## What you get without configuring anything
+
+### Pages render on the server
+
+Search engines have gotten better at indexing content rendered with client-side JavaScript, but server-rendered content is still indexed more frequently and more reliably. SvelteKit server-renders every route by default — leave this on unless you have a specific reason to disable it for a route.
+
+### Fast pages rank better
+
+Core Web Vitals factor directly into search ranking, and SvelteKit's minimal runtime overhead makes it easier to hit good scores. Measure with [PageSpeed Insights](https://pagespeed.web.dev/) or Lighthouse; see [Performance](/best-practices/performance/) for how to act on what you find.
+
+### URLs are normalized automatically
+
+SvelteKit redirects trailing-slash and non-trailing-slash variants of a route to one canonical form, so search engines never index the same page twice under two URLs.
+
+## Write a unique title and description for every route
+
+Every route needs its own `<title>` and `<meta name="description">` — this is the one piece of on-page SEO that's entirely your responsibility. A common pattern is to return the values from a load function and render them in the root layout's `<svelte:head>`:
+
+```js
+// src/routes/blog/[slug]/+page.js
+export async function load({ params }) {
+	const post = await getPost(params.slug);
+
+	return {
+		title: post.title,
+		description: post.summary
+	};
+}
+```
+
+```svelte
+<!-- src/routes/+layout.svelte -->
+<script>
+	let { data } = $props();
+</script>
+
+<svelte:head>
+	<title>{data.title}</title>
+	<meta name="description" content={data.description} />
+</svelte:head>
+```
+
+A descriptive title also drives SvelteKit's route-change announcements for screen readers — see [Accessibility](/best-practices/accessibility/).
+
+## Generate a sitemap
+
+A sitemap helps search engines prioritize your content, especially on a large site. Build one dynamically as an endpoint rather than maintaining a static file:
+
+```js
+// src/routes/sitemap.xml/+server.js
+export async function GET() {
+	const posts = await getPosts();
+
+	const body = `<?xml version="1.0" encoding="UTF-8" ?>
+<urlset
+	xmlns="https://www.sitemaps.org/schemas/sitemap/0.9"
+	xmlns:xhtml="https://www.w3.org/1999/xhtml"
+>
+	${posts
+		.map(
+			(post) => `<url>
+		<loc>https://example.com/blog/${post.slug}</loc>
+	</url>`
+		)
+		.join('\n')}
+</urlset>`;
+
+	return new Response(body, {
+		headers: { 'Content-Type': 'application/xml' }
+	});
+}
+```
+
+## Add AMP support only if you need it
+
+Accelerated Mobile Pages (AMP) is a legacy requirement at this point — Google no longer requires it for search features it used to gate behind AMP — so treat it as opt-in, not a default best practice. If a specific placement still requires it, four changes get you there:
+
+1. Inline all component styles by setting `inlineStyleThreshold` to `Infinity`, since AMP requires a single inline `<style amp-custom>` block:
+
+```js
+// svelte.config.js
+const config = {
+	kit: {
+		inlineStyleThreshold: Infinity
+	}
+};
+
+export default config;
+```
+
+2. Disable client-side rendering in the root layout, since AMP pages can't ship arbitrary JavaScript:
+
+```js
+// src/routes/+layout.server.js
+export const csr = false;
+```
+
+3. Add the `amp` attribute to the root element:
+
+```html
+<!-- src/app.html -->
+<html amp>
+```
+
+4. Transform the rendered HTML to satisfy AMP's markup rules in the `handle` hook:
+
+```js
+// src/hooks.server.js
+import * as amp from '@sveltejs/amp';
+
+/** @type {import('@sveltejs/kit').Handle} */
+export async function handle({ event, resolve }) {
+	return resolve(event, {
+		transformPageChunk: ({ html }) => amp.transform(html)
+	});
+}
+```
+
+:::tip
+Pair this with [`dropcss`](https://github.com/leeoniya/dropCSS) to strip unused CSS from the inlined stylesheet, and validate prerendered output with [`amphtml-validator`](https://www.npmjs.com/package/amphtml-validator) before you ship.
+:::
+
+## Next steps
+
+- Read [Performance](/best-practices/performance/) — the Core Web Vitals work described there is also SEO work.
+- Read [Accessibility](/best-practices/accessibility/) for how the same page title feeds screen reader announcements.

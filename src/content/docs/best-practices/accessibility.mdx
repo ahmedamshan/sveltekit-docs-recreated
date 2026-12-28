@@ -1,0 +1,80 @@
+---
+title: Accessibility
+description: How SvelteKit announces route changes, manages focus after navigation, and sets the lang attribute, plus what you still need to handle yourself.
+---
+
+SvelteKit builds an accessible foundation into client-side routing by default, and Svelte's compile-time accessibility checks apply to any SvelteKit app you write. That foundation doesn't make your app accessible on its own — you're still responsible for accessible markup, contrast, and interaction patterns in your own code. This page covers what SvelteKit handles automatically and what you need to configure.
+
+## Announce route changes to screen readers
+
+In a traditional server-rendered app, every navigation triggers a full page reload, and assistive technology reads out the new page's title automatically. SvelteKit's client-side routing never reloads the page, so it injects a [live region](https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/ARIA_Live_Regions) that reads out the new page name after each navigation, based on the `<title>` element.
+
+For this to work, give every route a unique, descriptive title:
+
+```svelte
+<!-- src/routes/todos/+page.svelte -->
+<svelte:head>
+	<title>Todo list</title>
+</svelte:head>
+```
+
+A descriptive title isn't only an accessibility requirement — it's also what search engines show in results; see [SEO](/best-practices/seo/).
+
+## Manage focus after navigation
+
+A traditional navigation also resets focus to the top of the page, so keyboard and screen reader users start from the beginning. SvelteKit reproduces this by focusing the `<body>` element after each navigation and after a [progressively enhanced form submission](/core-concepts/form-actions/#progressive-enhancement-with-useenhance). If an element on the page has the [`autofocus`](https://developer.mozilla.org/en-US/docs/Web/HTML/Global_attributes/autofocus) attribute, SvelteKit focuses that element instead. Check the [accessibility considerations for `autofocus`](https://developer.mozilla.org/en-US/docs/Web/HTML/Global_attributes/autofocus#accessibility_considerations) before relying on it.
+
+To customize focus behavior further, use the `afterNavigate` hook:
+
+```js
+// src/routes/+page.svelte
+import { afterNavigate } from '$app/navigation';
+
+afterNavigate(() => {
+	/** @type {HTMLElement | null} */
+	const toFocus = document.querySelector('.focus-me');
+	toFocus?.focus();
+});
+```
+
+You can also navigate programmatically with `goto` from `$app/navigation`, which focuses the same way a link click does by default. Its `keepFocus` option preserves the currently-focused element instead of resetting focus.
+
+:::caution
+Only use `keepFocus` when you're certain the focused element still exists on the page after navigation. If it doesn't, focus is lost entirely, which is a confusing experience for assistive technology users.
+:::
+
+## Set the correct lang attribute
+
+By default, SvelteKit's page template sets the document language to English. If your content isn't in English, update the `lang` attribute on the `<html>` element in `src/app.html` so assistive technology uses the correct pronunciation:
+
+```html
+<!-- src/app.html -->
+<html lang="de">
+```
+
+If your app serves multiple languages, set `lang` based on the current page instead of hardcoding it, using the `handle` hook:
+
+```html
+<!-- src/app.html -->
+<html lang="%lang%">
+```
+
+```js
+// src/hooks.server.js
+/** @type {import('@sveltejs/kit').Handle} */
+export function handle({ event, resolve }) {
+	return resolve(event, {
+		transformPageChunk: ({ html }) => html.replace('%lang%', getLang(event))
+	});
+}
+```
+
+## Next steps
+
+For general web accessibility beyond what SvelteKit handles for you:
+
+- [MDN Web Docs: Accessibility](https://developer.mozilla.org/en-US/docs/Learn/Accessibility)
+- [The A11y Project](https://www.a11yproject.com/)
+- [How to meet WCAG (quick reference)](https://www.w3.org/WAI/WCAG21/quickref/)
+
+If you have suggestions for how SvelteKit itself handles accessibility, open an issue on the [SvelteKit GitHub repository](https://github.com/sveltejs/kit/issues).

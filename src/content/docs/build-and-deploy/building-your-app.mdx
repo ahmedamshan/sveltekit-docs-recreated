@@ -1,0 +1,36 @@
+---
+title: Building your app
+description: How SvelteKit builds your app in two stages, when build-time code runs, and how to preview a production build locally.
+---
+
+Running `vite build` (usually via `npm run build`) builds your app in two stages. Vite first creates an optimized production build of your server code, browser code, and service worker, running prerendering wherever it applies. An adapter then tunes that build for your deployment target — see [Adapters](/build-and-deploy/adapters/) for how to pick and configure one.
+
+## Code that runs during the build
+
+SvelteKit loads and runs your `+page.js`, `+page.server.js`, and `+layout(.server).js` files — along with everything they import — while it analyzes your app during the build. Any code that must not execute at this stage has to check the `building` flag from `$app/environment` and skip itself when it's `true`.
+
+```js
+// src/routes/+page.server.js
+import { building } from '$app/environment';
+import { initialiseDatabase } from '$lib/server/database';
+
+if (!building) {
+	initialiseDatabase();
+}
+
+export function load() {
+	// ...
+}
+```
+
+:::note
+The `building` flag is also `true` during prerendering, since prerendering runs your load functions at build time too. Guard anything that shouldn't fire in either case — opening a database connection, calling an external API — behind this check.
+:::
+
+## Preview a production build locally
+
+After building, run `vite preview` (usually via `npm run preview`) to serve the production build on your machine. Preview runs in Node, so it isn't an exact match for your deployed environment: adapter-specific behavior, such as the [`platform` object](/build-and-deploy/adapters/#access-platform-specific-context), isn't available during a preview.
+
+## Next steps
+
+- [Adapters](/build-and-deploy/adapters/) — choose and configure the plugin that shapes your build for a deployment target.
