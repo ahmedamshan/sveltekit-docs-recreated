@@ -7,7 +7,7 @@ SvelteKit uses a filesystem-based router: the directories inside `src/routes` de
 
 ## How routes map to the filesystem
 
-Each directory inside `src/routes` adds to the URL, and `src/routes` itself is `/`. For example, `src/routes/about` becomes `/about`. Square brackets mark a parameter: with `src/routes/blog/[slug]`, a request for `/blog/hello-world` sets `slug` to `hello-world`, and you can load the matching post. You can point SvelteKit at a different root directory by editing the project config.
+A directory inside `src/routes` usually becomes part of the URL, and `src/routes` itself is `/`. For example, `src/routes/about` becomes `/about`. Square brackets mark a parameter: with `src/routes/blog/[slug]`, a request for `/blog/hello-world` sets `slug` to `hello-world`, and you can load the matching post. You can point SvelteKit at a different root directory by editing the project config.
 
 Three rules govern how route files behave:
 
