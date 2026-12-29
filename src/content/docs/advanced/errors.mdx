@@ -47,7 +47,7 @@ the object you passed as the second argument.
 <h1>{page.error.message}</h1>
 ```
 
-Add extra properties to the error object if you need them:
+The error object can also carry properties of your own:
 
 ```js
 import { error } from '@sveltejs/kit';
@@ -70,8 +70,8 @@ error(404, 'Not found');
 
 An _unexpected_ error is any other exception raised while handling a request. Because it
 might contain sensitive information, SvelteKit never exposes its message or stack trace to
-the user. By default, the error is printed to the console (or, in production, your server
-logs), while the user only ever sees:
+the user. By default, the details go to your console, or to your server logs in
+production. The user only ever sees:
 
 ```json
 { "message": "Internal Error" }
@@ -137,9 +137,9 @@ The same applies to any other error boundary you define:
 
 ## Customize the error response
 
-When an error occurs inside `handle` or inside a `+server.js` endpoint, SvelteKit responds
-with either a fallback error page or a JSON representation of the error, depending on the
-request's `Accept` header. Customize the fallback page by adding `src/error.html`:
+When an error occurs inside `handle` or a `+server.js` endpoint, SvelteKit checks the
+request's `Accept` header, and then returns the error as JSON or shows a fallback error
+page. Customize the fallback page by adding `src/error.html`:
 
 ```html
 <!DOCTYPE html>
@@ -160,11 +160,12 @@ SvelteKit replaces `%sveltekit.status%` and `%sveltekit.error.message%` with the
 values.
 
 If the error instead comes from a load function while a page is rendering, SvelteKit
-renders the closest `+error.svelte` component to where the error occurred. When the error
-comes from a load function in `+layout(.server).js`, the closest error boundary is an
-`+error.svelte` file _above_ that layout — never next to it. The one exception is the root
-`+layout.js` or `+layout.server.js`: since the root layout would ordinarily contain
-`+error.svelte` itself, SvelteKit responds with the fallback error page instead.
+renders the closest `+error.svelte` component to where the error occurred. An
+`+error.svelte` file can't catch an error from the load function of the layout next to it.
+If a load function in `+layout(.server).js` fails, SvelteKit looks for an `+error.svelte`
+file _above_ that layout. The one exception is the root `+layout.js` or
+`+layout.server.js`: since the root layout would ordinarily contain `+error.svelte`
+itself, SvelteKit responds with the fallback error page instead.
 
 ## Add type safety to error objects
 

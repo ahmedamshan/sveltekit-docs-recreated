@@ -10,7 +10,7 @@ SvelteKit builds on standard [Web APIs](https://developer.mozilla.org/en-US/docs
 SvelteKit uses [`fetch`](https://developer.mozilla.org/en-US/docs/Web/API/fetch) to get data from the network. It's available in hooks and in endpoints — `+server.js` files — as well as in the browser.
 
 :::note
-A special version of `fetch` is available in load functions, server hooks, endpoints, and remote functions. It invokes endpoints directly during server-side rendering — without making an HTTP call — while preserving credentials, and it accepts relative URLs where a server-side `fetch` normally requires a fully qualified one. To make a credentialed fetch from server-side code outside a load function, explicitly pass the `cookie` header, the `authorization` header, or both.
+SvelteKit has its own version of `fetch` for load functions, server hooks, endpoints, and remote functions. During server-side rendering, it calls your endpoints directly, with no HTTP request, and keeps the credentials. It also accepts relative URLs where a server-side `fetch` normally requires a fully qualified one. To make a credentialed fetch from server-side code outside a load function, explicitly pass the `cookie` header, the `authorization` header, or both.
 :::
 
 Beyond `fetch` itself, the [Fetch API](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API) includes these interfaces:

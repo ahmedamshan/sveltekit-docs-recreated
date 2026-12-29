@@ -52,8 +52,8 @@ src/routes/
 
 Visiting `/marx-brothers/karl` doesn't match any route, so `marx-brothers/+error.svelte`
 never renders — SvelteKit falls back to the root error page instead. To render the nested
-error page, add a route that matches any `/marx-brothers/*` request and return a 404 from
-it:
+error page, create a catch-all route under `/marx-brothers` that always responds with a
+404:
 
 ```plaintext
 src/routes/
@@ -115,8 +115,8 @@ src/routes/fruits/[page=fruit]
 
 If the pathname doesn't match, SvelteKit tries other routes — in the order described below
 — before returning a 404. Every module in `src/params` is treated as a matcher, except
-`*.test.js` and `*.spec.js` files, which you can use to unit test your matchers. Matchers
-run both on the server and in the browser.
+`*.test.js` and `*.spec.js` files, which you can use to unit test your matchers. The same
+matcher code runs in two places: your server and the user's browser.
 
 ## Control the order routes are matched
 
@@ -157,10 +157,9 @@ rather than a less specific route.
 
 ## Escape special characters in route names
 
-Some characters can't be used on the filesystem: `/` on Linux and macOS, and
-`\ / : * ? " < > |` on Windows. `#` and `%` have special meaning in URLs, and `[ ] ( )`
-have special meaning to SvelteKit — so none of these can appear directly in a route
-segment.
+The filesystem rules out some characters in route names: `/` on Linux and macOS, and `\ /
+: * ? " < > |` on Windows. `#` and `%` have special meaning in URLs, and `[ ] ( )` have
+special meaning to SvelteKit — so none of these can appear directly in a route segment.
 
 To use one of these characters, escape it as `[x+nn]`, where `nn` is its hexadecimal
 character code:
@@ -237,9 +236,8 @@ src/routes/
 └ +layout.svelte
 ```
 
-Unlike `admin`, `(app)` and `(marketing)` don't appear in the URL pathname. You can also
-place a `+page` directly inside a group — for example, if `/` should be an `(app)` or
-`(marketing)` page.
+Unlike `admin`, `(app)` and `(marketing)` don't appear in the URL pathname. A group can
+hold its own `+page` as well, so your `/` page can belong to `(app)` or `(marketing)`.
 
 The root layout applies to every route by default (it renders `{@render children()}` if
 you don't define one). The `/admin` route above doesn't inherit either the `(app)` or
@@ -251,7 +249,7 @@ A page or layout can reset its own inheritance chain instead of using the layout
 location implies. Append `@` and a segment name to do this — or use `@` alone, with nothing
 after it, to reset all the way to the root layout.
 
-Take an `/item/[id]/embed` route inside the `(app)` group above:
+For example, suppose that the `(app)` group also contains an `/item/[id]/embed` route:
 
 ```plaintext
 src/routes/
@@ -266,8 +264,8 @@ src/routes/
 └ +layout.svelte
 ```
 
-Ordinarily this page inherits the root layout, the `(app)` layout, the `item` layout, and
-the `[id]` layout. Renaming the file changes which of those it inherits:
+Without a reset, four layouts wrap this page: root, `(app)`, `item`, and `[id]`. Renaming
+the file changes which of those it inherits:
 
 - `+page@[id].svelte` — inherits from `(app)/item/[id]/+layout.svelte`
 - `+page@item.svelte` — inherits from `(app)/item/+layout.svelte`

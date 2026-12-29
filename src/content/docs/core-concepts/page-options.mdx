@@ -31,7 +31,7 @@ The prerenderer starts at your app's root and generates a file for every prerend
 
 ### Server routes inherit prerendering from pages that fetch them
 
-Unlike the other page options, `prerender` also applies to `+server.js` files. Layouts have no effect on them; instead, a `+server.js` route inherits its default from any page that fetches it. For example, given this `+page.js`:
+`prerender` isn't limited to pages: it works in `+server.js` files too. Layouts have no effect on them; instead, a `+server.js` route inherits its default from any page that fetches it. For example, given this `+page.js`:
 
 ```js
 // +page.js
@@ -58,7 +58,7 @@ Prerendering writes files to disk, so you can't have two endpoints that would ne
 
 ### Fix a "not prerendered" error
 
-An error like "The following routes were marked as prerenderable, but were not prerendered" means a route (or, for a page, a parent layout) has `export const prerender = true`, but the prerendering crawler never reached it — and since it can't be server-rendered dynamically either, visitors will hit an error. Fix it one of these ways:
+If the build reports "The following routes were marked as prerenderable, but were not prerendered", a route (or, for a page, a parent layout) has `export const prerender = true`, but the prerendering crawler never reached it — and since it can't be server-rendered dynamically either, visitors will hit an error. Fix it one of these ways:
 
 - Make sure SvelteKit can find the route: link to it from [`config.kit.prerender.entries`](https://svelte.dev/docs/kit/configuration#prerender) or from the route's own [`entries`](#telling-the-crawler-about-dynamic-routes) export, especially for a dynamic route (one with `[parameters]`) that the crawler wouldn't otherwise discover — SvelteKit has no way to guess parameter values on its own. A route not marked prerenderable is never crawled, so its own outgoing links aren't discovered either, even if some of those links would themselves be prerenderable.
 - Make sure a link to the route exists on some other prerendered, server-side-rendered page.

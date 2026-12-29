@@ -7,7 +7,7 @@ Before SvelteKit renders a `+page.svelte` component (and the `+layout.svelte` co
 
 ## Page data and layout data
 
-A `+page.svelte` file can have a sibling `+page.js` that exports a load function. Its return value reaches the page through the `data` prop:
+To load data for a `+page.svelte` file, add a `+page.js` file next to it, and export a load function. Its return value reaches the page through the `data` prop:
 
 ```js
 // src/routes/blog/[slug]/+page.js
@@ -173,7 +173,7 @@ export function load({ route }) {
 }
 ```
 
-`params` is derived from `url.pathname` and `route.id`. For a `route.id` of `/a/[b]/[...c]` and a `url.pathname` of `/a/x/y/z`, `params` looks like this:
+`params` is derived from `url.pathname` and `route.id`. If `route.id` is `/a/[b]/[...c]` and `url.pathname` is `/a/x/y/z`, `params` looks like this:
 
 ```json
 {
@@ -288,7 +288,7 @@ export async function load({ parent }) {
 <p>{data.a} + {data.b} = {data.c}</p>
 ```
 
-The load function in `+page.js` receives the merged data from every layout above it, not just its immediate parent. Inside `+page.server.js` and `+layout.server.js`, `parent` returns data from parent `+layout.server.js` files. Inside `+page.js` or `+layout.js`, it returns data from parent `+layout.js` files — but a missing `+layout.js` is treated as a passthrough, so you still get data from parent `+layout.server.js` files that aren't shadowed by a `+layout.js`.
+The load function in `+page.js` receives the merged data from every layout above it, not just its immediate parent. What `parent` returns depends on the file that calls it. A `+page.server.js` or `+layout.server.js` file gets the data of the `+layout.server.js` files above it. Inside `+page.js` or `+layout.js`, it returns data from parent `+layout.js` files — but a missing `+layout.js` is treated as a passthrough, so you still get data from parent `+layout.server.js` files that aren't shadowed by a `+layout.js`.
 
 :::caution
 Calling `await parent()` before independent work creates an unnecessary waterfall. If `getData(params)` doesn't depend on the parent's result, call it first:
@@ -409,7 +409,7 @@ When rendering or navigating to a page, SvelteKit runs every load function for t
 
 SvelteKit also tracks each load function's dependencies so it can skip rerunning it when nothing relevant changed. Given a page load function that reads `params.slug` and a layout load function that doesn't depend on the route at all, navigating between two blog posts reruns only the page's load function — the layout's `db.getPostSummaries()` call isn't repeated. A load function that calls `await parent()` also reruns whenever its parent reruns.
 
-Dependency tracking stops once a load function has returned — accessing `params.x` inside a [streamed promise](#streaming-promises-for-slow-data) does not trigger a rerun when `params.x` changes later (you'll see a development warning if this happens; access the parameter in the main body of the function instead). Search parameters are tracked independently of the rest of the URL: reading `event.url.searchParams.get('x')` reruns the load function when navigating from `?x=1` to `?x=2`, but not when navigating from `?x=1&y=1` to `?x=1&y=2`.
+Dependency tracking stops once a load function has returned — accessing `params.x` inside a [streamed promise](#streaming-promises-for-slow-data) does not trigger a rerun when `params.x` changes later (you'll see a development warning if this happens; access the parameter in the main body of the function instead). Search parameters are tracked independently of the rest of the URL. For example, a load function that reads `event.url.searchParams.get('x')` reruns when `?x=1` becomes `?x=2`. It doesn't rerun when `?x=1&y=1` becomes `?x=1&y=2`, because `x` is the same.
 
 ### Untracking a dependency
 
@@ -467,7 +467,7 @@ export async function load({ fetch, depends }) {
 <button onclick={rerunLoadFunction}>Update random number</button>
 ```
 
-In summary, a load function reruns when: it reads a `params` property that changed; it reads a `url` property, such as `url.pathname` or `url.search`, that changed (properties of `request.url` are not tracked); it calls `url.searchParams.get/getAll/has(...)` for a parameter that changed; it calls `await parent()` and the parent reran; a child load function calls `await parent()` while the parent is a server load function that's rerunning; it declared a dependency that was invalidated with `invalidate(url)`; or `invalidateAll()` forced every load function to rerun. `params` and `url` change in response to a link click, a `<form>` interaction, a `goto` call, or a redirect.
+In summary, a load function reruns when: it reads a `params` property that changed; it reads a `url` property, such as `url.pathname` or `url.search`, that changed (properties of `request.url` are not tracked); it calls `url.searchParams.get/getAll/has(...)` for a parameter that changed; it calls `await parent()` and the parent reran; a child load function calls `await parent()` while the parent is a server load function that's rerunning; it declared a dependency that was invalidated with `invalidate(url)`; or `invalidateAll()` forced every load function to rerun. Several things can change `params` and `url`: selecting a link, using a `<form>`, calling `goto`, or following a redirect.
 
 Rerunning a load function updates the `data` prop on the corresponding component — it does not recreate the component, so internal state persists. If you need to reset that state, do it inside an `afterNavigate` callback, or wrap the component in a `{#key ...}` block.
 

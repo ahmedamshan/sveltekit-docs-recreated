@@ -16,6 +16,8 @@ export default defineConfig({
 			],
 			// Off, because every page would show the date it was added to Git.
 			lastUpdated: false,
+			// Adds the credit to the SvelteKit documentation on every page.
+			components: { Footer: './src/components/Footer.astro' },
 			sidebar: [
 				{
 					label: 'Getting started',

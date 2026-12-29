@@ -27,7 +27,7 @@ export default config;
 
 Build your app with `npm run build`. This produces the server in the output directory set by the adapter's `out` option, `build` by default.
 
-To run it, you need that output directory, the project's `package.json`, and the production dependencies in `node_modules`. Generate production dependencies by copying `package.json` and `package-lock.json` to the target machine and running `npm ci --omit dev` (skip this step if your app has no dependencies). Then start the app:
+Three things must be in place before you run it: the output directory, your `package.json` file, and a `node_modules` folder with the production dependencies. Generate production dependencies by copying `package.json` and `package-lock.json` to the target machine and running `npm ci --omit dev` (skip this step if your app has no dependencies). Then start the app:
 
 ```bash
 node build
@@ -41,7 +41,7 @@ If you deploy behind a reverse proxy that already handles SSL or load balancing,
 
 ## Set environment variables
 
-In `dev` and `preview`, SvelteKit reads environment variables from your `.env` file (or `.env.local`, or `.env.[mode]`, [as determined by Vite](https://vitejs.dev/guide/env-and-mode.html#env-files)).
+When you run `dev` or `preview`, SvelteKit loads variables from `.env`, `.env.local`, and `.env.[mode]` files. It follows [Vite's rules for env files](https://vitejs.dev/guide/env-and-mode.html#env-files).
 
 In production, SvelteKit doesn't load `.env` files automatically. Install `dotenv` yourself:
 
@@ -124,7 +124,7 @@ SvelteKit instead reads from the *right*, accounting for the trusted-proxy count
 
 ### Limit request body size
 
-`BODY_SIZE_LIMIT` caps the maximum request body size, including while streaming, in bytes — or with a unit suffix for kilobytes (`K`), megabytes (`M`), or gigabytes (`G`), for example `512K` or `1M`. It defaults to 512kb. Set it to `Infinity` to disable the limit and implement your own check in the [`handle` hook](/advanced/hooks/#handle) instead.
+`BODY_SIZE_LIMIT` sets the largest request body that the server accepts, including while streaming. Give the size in bytes, or add `K`, `M`, or `G` for a larger unit, as in `512K` or `1M`. It defaults to 512kb. Set it to `Infinity` to disable the limit and implement your own check in the [`handle` hook](/advanced/hooks/#handle) instead.
 
 ### Control shutdown and idle timeouts
 
@@ -201,17 +201,17 @@ process.on('sveltekit:shutdown', async (reason) => {
 
 `reason` is one of:
 
-- `SIGINT` — shutdown was triggered by a `SIGINT` signal
-- `SIGTERM` — shutdown was triggered by a `SIGTERM` signal
-- `IDLE` — shutdown was triggered by [`IDLE_TIMEOUT`](#control-shutdown-and-idle-timeouts)
+- `SIGINT` — the process received a `SIGINT` signal
+- `SIGTERM` — the process received a `SIGTERM` signal
+- `IDLE` — no requests arrived for the time set in [`IDLE_TIMEOUT`](#control-shutdown-and-idle-timeouts)
 
 Write a [custom server](#write-a-custom-server) if you need to customize this shutdown behavior.
 
 ## Use socket activation
 
-Most Linux distributions run services under systemd, which can allocate a socket and start or scale your app on demand — a pattern called [socket activation](https://0pointer.de/blog/projects/socket-activated-containers.html). Under socket activation, the OS passes your app two environment variables, `LISTEN_PID` and `LISTEN_FDS`, and the adapter listens on file descriptor 3, which refers to a systemd socket unit you create yourself.
+Most Linux distributions run services under systemd, which can allocate a socket and start or scale your app on demand — a pattern called [socket activation](https://0pointer.de/blog/projects/socket-activated-containers.html). Under socket activation, the OS passes your app two environment variables, `LISTEN_PID` and `LISTEN_FDS`, and the adapter listens on file descriptor 3. You create the systemd socket unit behind it yourself.
 
-You can still set [`envPrefix`](#rename-environment-variables) alongside socket activation — `LISTEN_PID` and `LISTEN_FDS` are always read without a prefix.
+You can still set [`envPrefix`](#rename-environment-variables) with socket activation, because the prefix never applies to `LISTEN_PID` or `LISTEN_FDS`.
 
 To set it up:
 

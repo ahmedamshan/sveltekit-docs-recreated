@@ -7,7 +7,7 @@ SvelteKit uses a filesystem-based router: the directories inside `src/routes` de
 
 ## How routes map to the filesystem
 
-`src/routes` is the root route. `src/routes/about` creates an `/about` route. `src/routes/blog/[slug]` creates a route with a parameter named `slug`, which lets you load data dynamically when a user requests a page like `/blog/hello-world`. You can point SvelteKit at a different root directory by editing the project config.
+Each directory inside `src/routes` adds to the URL, and `src/routes` itself is `/`. For example, `src/routes/about` becomes `/about`. Square brackets mark a parameter: with `src/routes/blog/[slug]`, a request for `/blog/hello-world` sets `slug` to `hello-world`, and you can load the matching post. You can point SvelteKit at a different root directory by editing the project config.
 
 Three rules govern how route files behave:
 
@@ -21,7 +21,7 @@ When you navigate from one page to another, SvelteKit preserves the layout and p
 
 ### +page.svelte renders the page
 
-A `+page.svelte` component defines a page of your app. By default, SvelteKit renders it on the server for the initial request and in the browser for subsequent navigation.
+Each page of your app is a `+page.svelte` component. By default, SvelteKit renders it on the server for the initial request and in the browser for subsequent navigation.
 
 ```svelte
 <!-- src/routes/+page.svelte -->
@@ -91,7 +91,7 @@ export function load({ params }) {
 }
 ```
 
-This load function runs alongside `+page.svelte` — on the server during server-side rendering, and in the browser during client-side navigation. See [Loading data](/core-concepts/loading-data/) for the full API.
+This load function runs wherever `+page.svelte` does. That's the server when SvelteKit renders the page there, and the browser when the user moves between pages. See [Loading data](/core-concepts/loading-data/) for the full API.
 
 `+page.js` can also export values that configure the page's rendering behavior: `export const prerender = true | false | 'auto'`, `export const ssr = true | false`, and `export const csr = true | false`. See [Page options](/core-concepts/page-options/) for details.
 
@@ -253,7 +253,7 @@ export function GET({ url }) {
 }
 ```
 
-The first argument to `Response` can be a `ReadableStream`, so you can stream large payloads or create server-sent events (except on platforms that buffer responses, such as AWS Lambda). Use the `error`, `redirect`, and `json` helpers from `@sveltejs/kit` for convenience. If a handler throws, the response becomes a JSON representation of the error or a fallback error page — customizable via `src/error.html` — depending on the `Accept` header; the `+error.svelte` component does not render in this case. `+layout` files have no effect on `+server.js` — to run logic before every request, add it to the server `handle` hook instead.
+The first argument to `Response` can be a `ReadableStream`, so you can stream large payloads or create server-sent events (except on platforms that buffer responses, such as AWS Lambda). Use the `error`, `redirect`, and `json` helpers from `@sveltejs/kit` for convenience. If a handler throws, SvelteKit returns JSON or a fallback error page, depending on the `Accept` header. You can customize the fallback page in `src/error.html`. The `+error.svelte` component doesn't render in this case. `+layout` files have no effect on `+server.js` — to run logic before every request, add it to the server `handle` hook instead.
 
 ### Receive data with POST, PUT, PATCH, and DELETE
 
@@ -350,7 +350,7 @@ Annotate the load function itself with `PageLoad`, `PageServerLoad`, `LayoutLoad
 
 ## Other files in a route directory
 
-SvelteKit ignores any file in a route directory that isn't a route file, so you can colocate components and utility modules with the routes that use them. If a component or module is needed by multiple routes, put it in `$lib` instead.
+SvelteKit ignores any file in a route directory that isn't a route file, so you can keep components and utility modules next to the routes that need them. If a component or module is needed by multiple routes, put it in `$lib` instead.
 
 ## Next steps
 

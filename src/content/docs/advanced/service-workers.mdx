@@ -5,7 +5,8 @@ description: Register a SvelteKit service worker to precache built assets, work 
 
 A service worker acts as a proxy for network requests inside your app. That's what makes
 offline support possible — but even when you don't need offline support, a service worker
-is often worth adding to speed up navigation by precaching your built JS and CSS.
+is often worth adding: it can store your built JS and CSS in advance, which makes
+navigation faster.
 
 Add a `src/service-worker.js` file (or `src/service-worker/index.js`) and SvelteKit bundles
 it and registers it automatically.
@@ -131,8 +132,8 @@ yet.
 
 ## Register the service worker manually
 
-Disable SvelteKit's automatic registration if you need to register the service worker with
-your own logic. The default registration looks like this:
+To register the service worker with your own code, first turn off SvelteKit's automatic
+registration. The default registration looks like this:
 
 ```js
 import { dev } from '$app/environment';
@@ -146,7 +147,8 @@ if ('serviceWorker' in navigator) {
 }
 ```
 
-The service worker is bundled for production, but not during development.
+SvelteKit bundles the service worker only when you build for production. In development,
+it stays unbundled.
 
 ## Control when updates take effect
 
@@ -154,13 +156,13 @@ Browsers check for an updated service worker on a full-page navigation within it
 and after functional events like `push` or `sync`. A client-side navigation is neither, so
 navigating around your app doesn't by itself pick up a new deployment's service worker.
 
-SvelteKit calls `registration.update()` as part of its own error recovery: if a route
-module fails to load or a navigation ends in an error status, and version polling detects
-that the app has been redeployed, SvelteKit updates the service worker before falling back
-to a full-page navigation.
+SvelteKit calls `registration.update()` as part of its own error recovery: this happens
+when a route module fails to load, or a navigation returns an error status, and version
+polling finds a newer deployment. SvelteKit updates the service worker first, and then
+falls back to a full-page navigation.
 
-To pick up new deployments more eagerly, trigger an update check yourself — for example, on
-every client-side navigation, from your root layout:
+To pick up new deployments sooner, check for updates yourself. For example, your root
+layout can run a check after each client-side navigation:
 
 ```js
 import { afterNavigate } from '$app/navigation';

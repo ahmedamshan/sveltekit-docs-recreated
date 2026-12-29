@@ -83,8 +83,9 @@ intercept it. Add `data-sveltekit-reload`:
 <a data-sveltekit-reload href="/path">Path</a>
 ```
 
-This forces a full-page navigation when the link is clicked. Links with `rel="external"`
-get the same treatment automatically, and are also skipped during prerendering.
+With this attribute, SvelteKit leaves the link to the browser, which loads the whole page.
+Links with `rel="external"` get the same treatment automatically, and are also skipped
+during prerendering.
 
 ## Replace history instead of pushing a new entry
 

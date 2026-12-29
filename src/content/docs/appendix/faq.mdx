@@ -153,7 +153,7 @@ Run [the Svelte CLI](https://svelte.dev/docs/cli/overview) to scaffold common da
 
 ### Call a separate backend API server
 
-Use [`event.fetch`](/core-concepts/loading-data/) to request data from an external API. You'll need to handle [CORS](https://developer.mozilla.org/en-US/docs/Web/HTTP/CORS), which usually means preflighted requests and extra latency. A request to a different subdomain also adds a DNS lookup and a new TLS handshake.
+When your data comes from an external API, get it with [`event.fetch`](/core-concepts/loading-data/). You'll need to handle [CORS](https://developer.mozilla.org/en-US/docs/Web/HTTP/CORS), which usually means preflighted requests and extra latency. A request to a different subdomain also adds a DNS lookup and a new TLS handshake.
 
 A proxy avoids the CORS overhead entirely. In production, rewrite a path such as `/api` to your API server; in development, use Vite's [`server.proxy`](https://vitejs.dev/config/server-options.html#server-proxy) option. Exactly how you configure rewrites in production depends on your hosting platform.
 

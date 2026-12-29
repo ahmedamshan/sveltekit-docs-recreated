@@ -5,7 +5,7 @@ description: How to POST data to the server from a plain HTML form using form ac
 
 A `+page.server.js` file can export form actions, which let you `POST` data to the server using a plain `<form>` element. Client-side JavaScript is optional — you can progressively enhance a form action with JavaScript afterward to improve the experience without it being a requirement.
 
-The experimental [`form` remote function](https://svelte.dev/docs/kit/remote-functions#form) covers the same use cases as form actions, adding type safety and single-flight mutations. Form actions remain fully supported, but new SvelteKit development is focused on remote functions — consider them for new projects, keeping in mind the API might still change while it's experimental.
+SvelteKit also has an experimental [`form` remote function](https://svelte.dev/docs/kit/remote-functions#form). It does the same job as form actions, with type safety and single-flight mutations as extras. Form actions remain fully supported, but new SvelteKit development is focused on remote functions — consider them for new projects, keeping in mind the API might still change while it's experimental.
 
 ## Declare a default action
 
@@ -358,7 +358,7 @@ Use these hooks to show and hide loading UI, and similar. Returning a callback o
 
 `applyAction(result)` behaves according to `result.type`:
 
-- `success`, `failure` — sets `page.status` to `result.status` and updates `form` and `page.form` to `result.data`, regardless of which page you submitted from (unlike the default behavior of `update`)
+- `success`, `failure` — copies `result.status` to `page.status`, and `result.data` to both `form` and `page.form`. Unlike the default behavior of `update`, it does this whichever page you submitted from
 - `redirect` — calls `goto(result.location, { invalidateAll: true })`
 - `error` — renders the nearest `+error` boundary with `result.error`
 
@@ -422,7 +422,7 @@ const response = await fetch(this.action, {
 
 ### Use a +server.js endpoint instead
 
-Form actions are the preferred way to send data to the server, since they support progressive enhancement, but you can also expose a JSON API through a [`+server.js`](/core-concepts/routing/#endpoint-files-serverjs) file:
+To send data to the server, choose form actions first, because they support progressive enhancement. You can also expose a JSON API through a [`+server.js`](/core-concepts/routing/#endpoint-files-serverjs) file:
 
 ```svelte
 <!-- src/routes/send-message/+page.svelte -->

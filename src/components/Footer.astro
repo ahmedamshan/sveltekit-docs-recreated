@@ -1,0 +1,23 @@
+---
+import Default from '@astrojs/starlight/components/Footer.astro';
+---
+
+<Default><slot /></Default>
+<p class="credit">
+	Adapted from the <a href="https://svelte.dev/docs/kit/introduction">SvelteKit documentation</a> by the
+	Svelte contributors, under the MIT License. Not affiliated with the Svelte project.{' '}
+	<a href="/license/">License and credits</a>
+</p>
+
+<style>
+	.credit {
+		margin-top: 1.5rem;
+		padding-top: 1rem;
+		border-top: 1px solid var(--sl-color-hairline);
+		color: var(--sl-color-gray-3);
+		font-size: var(--sl-text-sm);
+	}
+	.credit a {
+		color: var(--sl-color-text-accent);
+	}
+</style>

@@ -24,10 +24,10 @@ The following hooks only run on the server. Declare them in `src/hooks.server.js
 
 ### handle
 
-`handle` runs every time the SvelteKit server receives a request — whether that happens
-while the app is running or during prerendering — and determines the response. It receives
-an `event` object representing the request and a `resolve` function that renders the
-route and generates a `Response`. Use it to modify response headers or bodies, or to bypass
+`handle` decides how SvelteKit responds to a request. SvelteKit calls it for every request
+that reaches the server, including the requests made during prerendering. It receives an
+`event` object representing the request and a `resolve` function that renders the route
+and generates a `Response`. Use it to modify response headers or bodies, or to bypass
 SvelteKit's routing entirely.
 
 ```js
@@ -48,12 +48,12 @@ Requests for static assets — including pages that were already prerendered —
 `({ event, resolve }) => resolve(event)`. You can define more than one `handle` function
 and run them in order with the `sequence` helper exported from `@sveltejs/kit/hooks`.
 
-When `handle` runs as part of a remote function request initiated by the client, `route`,
-`params`, and `url` describe the page the remote function was called from — not the URL of
-the endpoint SvelteKit generates for that remote function. Never use these values to decide
-whether a user is authorized to access data: they're part of the request and can be
-manipulated. Queries also don't re-run on navigation unless a query argument changes as a
-result of that navigation, so be mindful of relying on them for anything time-sensitive.
+If the client calls a remote function, `handle` runs for that request too. In that case,
+`route`, `params`, and `url` describe the page that made the call, not the endpoint that
+SvelteKit generates for the remote function. Never use these values to decide whether a
+user is authorized to access data: they're part of the request and can be manipulated.
+Queries also don't re-run on navigation unless a query argument changes as a result of
+that navigation, so be mindful of relying on them for anything time-sensitive.
 
 `resolve` takes an optional second argument for finer control over the response:
 
@@ -84,9 +84,9 @@ export async function handle({ event, resolve }) {
 ```
 
 `resolve(...)` never throws — it always returns a `Promise<Response>` with an appropriate
-status code. If an error is thrown elsewhere inside `handle`, SvelteKit treats it as fatal
-and responds with a JSON representation of the error, or a fallback error page (see
-[Errors](/advanced/errors/)), depending on the request's `Accept` header.
+status code. If an error is thrown elsewhere inside `handle`, SvelteKit treats it as
+fatal. The request's `Accept` header decides whether the client gets the error as JSON or
+as a fallback error page. See [Errors](/advanced/errors/).
 
 ### Store request-scoped data with locals
 
@@ -139,16 +139,16 @@ export async function handleFetch({ request, fetch }) {
 }
 ```
 
-Requests made with `event.fetch` follow the browser's credentials model. For same-origin
-requests, the `cookie` and `authorization` headers are forwarded unless `credentials` is
-set to `"omit"`. For cross-origin requests, `cookie` is included when the request URL
-belongs to a subdomain of the app — if your app runs on `my-domain.com` and your API runs
-on `api.my-domain.com`, cookies are included automatically.
+`event.fetch` handles credentials the way a browser does. For same-origin requests, the
+`cookie` and `authorization` headers are forwarded unless `credentials` is set to
+`"omit"`. For cross-origin requests, `cookie` is included when the request URL belongs to
+a subdomain of the app — if your app runs on `my-domain.com` and your API runs on
+`api.my-domain.com`, cookies are included automatically.
 
 If your app and API sit on sibling subdomains instead — `www.my-domain.com` and
 `api.my-domain.com`, say — a cookie that belongs to the shared parent domain
-(`my-domain.com`) is **not** included automatically, because SvelteKit has no way to know
-which domain the cookie belongs to. Forward it yourself in `handleFetch`:
+(`my-domain.com`) is **not** included automatically, because SvelteKit can't tell that the
+cookie is meant for the parent domain. Forward it yourself in `handleFetch`:
 
 ```js
 // src/hooks.server.js
@@ -305,9 +305,9 @@ export async function init() {
 }
 ```
 
-If your environment supports top-level await, `init` is no different from writing that same
-setup at the top level of the module — but some environments, most notably Safari, don't
-support it. In the browser, asynchronous work inside `init` delays hydration, so keep it
+Where top-level await is available, you could put the same setup directly in the module
+and get the same result. `init` also works where it isn't available, and Safari is the
+main example. In the browser, asynchronous work inside `init` delays hydration, so keep it
 lean.
 
 ## Universal hooks
@@ -373,9 +373,9 @@ it only once per unique URL.
 
 `transport` is a collection of _transporters_ that let you pass custom types — returned
 from load functions and form actions — across the server/client boundary. Each transporter
-has an `encode` function, which runs on the server and returns a falsy value for anything
-that isn't an instance of the type, and a matching `decode` function that reconstructs the
-value in the browser:
+pairs two functions. On the server, `encode` turns an instance of your type into plain
+data, and returns something falsy for any other value. In the browser, `decode` turns the
+data back into your type:
 
 ```js
 // src/hooks.js

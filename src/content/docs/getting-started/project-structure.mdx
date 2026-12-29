@@ -41,7 +41,7 @@ The `src` directory holds your project's code. Everything in it is optional exce
 - `lib` holds your library code — utilities and components — importable via the `$lib` alias, or packaged for distribution with `svelte-package`. A directory named `server`, at any depth inside `lib`, marks the code inside it as server-only: SvelteKit blocks client code from importing it.
 - `params` holds any param matchers your app needs.
 - `routes` holds your app's routes. You can also colocate components that only a single route uses here.
-- `app.html` is your page template — an HTML document with these placeholders:
+- `app.html` is the HTML document that SvelteKit builds every page from. It has these placeholders:
 
   | Placeholder | Renders |
   |---|---|
@@ -82,7 +82,7 @@ A SvelteKit project is a Vite project that uses the `@sveltejs/kit/vite` plugin,
 
 ### tsconfig.json
 
-This file — or `jsconfig.json`, if you prefer type-checked `.js` files over `.ts` — configures TypeScript when you enable typechecking during `npx sv create`. Because SvelteKit depends on specific configuration values, it generates its own `.svelte-kit/tsconfig.json` for your config to extend. To change top-level options like `include` and `exclude`, extend the generated config rather than overriding it directly.
+This file configures TypeScript. Your project has it if you turned on typechecking in `npx sv create`. If you chose to type-check `.js` files instead of writing `.ts` files, the file is `jsconfig.json`. Because SvelteKit depends on specific configuration values, it generates its own `.svelte-kit/tsconfig.json` for your config to extend. To change top-level options like `include` and `exclude`, extend the generated config rather than overriding it directly.
 
 ## Other files
 
